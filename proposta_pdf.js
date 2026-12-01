@@ -148,15 +148,13 @@
         + `<td>${!cp && brita.includes("0") ? "X" : ""}</td><td>${!cp && brita.includes("1") ? "X" : ""}</td>`
         + `<td>${cp ? traco : esc(i.adicao)}</td><td class="valor">${reais(i.preco)}</td></tr>`;
     }).join("") || "<tr>" + "<td></td>".repeat(10) + "</tr>";
-    const soma = total(p);
-    const totalLinha = soma ? `<tr><td class="vazio" colspan="8"></td><td class="total-r">Valor total</td><td class="total-v">${reais(soma)}</td></tr>` : "";
     return '<table class="itens"><thead><tr>'
       + '<th rowspan="2" style="width:6%">Item</th><th rowspan="2" style="width:9%">Volume<br>(m³)</th>'
       + '<th rowspan="2" style="width:8%">FCK<br>(MPa)</th><th rowspan="2">Utilização</th>'
       + '<th rowspan="2" style="width:6%">C / B</th><th rowspan="2" style="width:11%">Abatimento<br>(cm)</th>'
       + '<th colspan="2" style="width:9%">Brita</th><th rowspan="2" style="width:11%">Adição</th>'
       + '<th rowspan="2" style="width:15%">Valor unit. / m³</th></tr><tr><th>0</th><th>1</th></tr>'
-      + "</thead><tbody>" + corpo + totalLinha + "</tbody></table>"
+      + "</thead><tbody>" + corpo + "</tbody></table>"
       + `<div class="nota">${NOTA_CONCRETO}</div>`;
   }
 
@@ -248,8 +246,9 @@
         + pagamento(p) + observacoes(p) + `<div style="margin-top:6mm">${oferta(p)}</div>`;
     } else {
       corpo = '<div class="sec">Concreto · valores e características</div>' + tabelaConcreto(p) + tabelaBombas(p)
+        + observacoes(p)
         + `<div class="lado"><div>${pagamento(p)}</div><div>${oferta(p)}</div></div>`
-        + observacoes(p) + condicoes(p);
+        + condicoes(p);
     }
     return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
       + `<title>Proposta ${esc(p.numero)}</title><style>${CSS}</style>${opcoes.cabeca || ""}</head><body>`

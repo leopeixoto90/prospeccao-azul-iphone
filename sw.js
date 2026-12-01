@@ -1,7 +1,7 @@
 // Prospecção Azul no iPhone (PWA): guarda o app no aparelho para abrir sem internet.
 // Primeiro tenta a internet (para pegar a versão nova); sem internet, usa a cópia guardada.
 // O mapa (imagens das ruas) não é guardado aqui: sem internet ele fica cinza, como no Android.
-const CACHE = "prospeccao-azul-v2";
+const CACHE = "prospeccao-azul-v3";
 const ARQUIVOS = ["./", "./index.html", "./app.css", "./app.js", "./logo.png", "./icone-180.png", "./manifest.webmanifest",
   "./leaflet/leaflet.css", "./leaflet/leaflet.js", "./leaflet/MarkerCluster.css", "./leaflet/MarkerCluster.Default.css",
   "./leaflet/leaflet.markercluster.js",
