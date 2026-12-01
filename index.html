@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F4C81">
+<title>Prospecção Azul</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="leaflet/MarkerCluster.css">
+<link rel="stylesheet" href="leaflet/MarkerCluster.Default.css">
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="logo.png">
+<!-- iPhone: abre pelo Safari e "Adicionar à Tela de Início" (PWA). No Android o app é o APK. -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Prospecção">
+</head>
+<body>
+
+<!-- ═══════════════ PRIMEIRA ABERTURA (A1): pede o cartão do vendedor -->
+<section class="boas-vindas" id="boas-vindas" hidden>
+  <img class="logo grande" src="logo.png" alt="">
+  <h1>Prospecção Azul</h1>
+  <p>Para começar, abra o seu <b>cartão do vendedor</b>. É o arquivo que o Leonardo mandou no WhatsApp, com o seu nome (ex.: <b>CAMILA.json</b>).</p>
+  <button class="botao principal largo" onclick="escolherCartao()">📂 Abrir meu cartão do vendedor</button>
+  <p class="dica">Só precisa fazer isso uma vez. No WhatsApp, toque no arquivo e salve no celular (Downloads) antes, se precisar.</p>
+  <div class="dica-iphone" id="dica-iphone" hidden>
+    <p id="dica-instalar"><b>1º</b> Instale: toque em <b>Compartilhar</b> (o quadrado com a seta ⬆ embaixo) › <b>Adicionar à Tela de Início</b>. Depois abra o Prospecção Azul pelo ícone novo.</p>
+    <p><b>No iPhone:</b> no WhatsApp, toque no arquivo › <b>Compartilhar</b> › <b>Salvar em Arquivos</b>. Depois, aqui, toque no botão azul e escolha o arquivo em <b>Arquivos</b>.</p>
+  </div>
+</section>
+
+<!-- ═══════════════ APP -->
+<div class="app" id="app" hidden>
+  <header class="topo">
+    <div class="marca">
+      <img class="logo" src="logo.png" alt="">
+      <span>Prospecção Azul<span class="quem" id="quem"></span></span>
+    </div>
+    <div class="linha">
+      <button class="selo" id="selo" onclick="mostrarAba('lista')">0 para exportar</button>
+      <button class="menu" onclick="abrirMenu()" aria-label="Mais opções">⋮</button>
+    </div>
+  </header>
+  <nav class="abas" aria-label="Abas">
+    <button class="ativa" data-aba="prospeccao" onclick="mostrarAba('prospeccao')">🔍 Prospecção</button>
+    <button data-aba="mapa" onclick="mostrarAba('mapa')">🗺️ Mapa</button>
+    <button data-aba="lista" onclick="mostrarAba('lista')">📋 Lista</button>
+  </nav>
+
+  <!-- ABA PROSPECÇÃO (A2) -->
+  <section class="vista ativa" id="vista-prospeccao">
+    <div class="form">
+      <div class="cartao">
+        <label class="rotulo" for="p-construtora">Construtora ou cliente</label>
+        <div class="com-sugestao">
+          <input class="campo" id="p-construtora" autocomplete="off" placeholder="Nome na placa, se tiver" oninput="sugerir(this)" onblur="setTimeout(fecharSugestoes, 200)">
+          <div class="sugestoes" id="p-sugestoes" hidden></div>
+        </div>
+        <label class="rotulo" for="p-obra">Obra</label>
+        <input class="campo" id="p-obra" autocomplete="off" placeholder="Residencial…">
+      </div>
+      <div class="cartao">
+        <div class="rotulo">Etapa</div>
+        <div class="chips" id="p-etapas"></div>
+      </div>
+      <div class="cartao">
+        <div class="rotulo">Já tem fornecedor?</div>
+        <div class="chips" id="p-tem">
+          <span class="chip" data-tem="sim" onclick="escolherTem('sim')">Sim</span>
+          <span class="chip" data-tem="nao" onclick="escolherTem('nao')">Não</span>
+          <span class="chip" data-tem="nao_sei" onclick="escolherTem('nao_sei')">Não sei</span>
+        </div>
+        <div class="duas" id="p-fornecedores" hidden>
+          <div><label class="rotulo" for="p-concreto">Concreto de</label><select class="campo" id="p-concreto"></select></div>
+          <div><label class="rotulo" for="p-argamassa">Argamassa de</label><select class="campo" id="p-argamassa"></select></div>
+        </div>
+      </div>
+      <div class="cartao">
+        <div class="rotulo">Como foi a prospecção?</div>
+        <div class="duas" id="p-origem">
+          <button class="grande-origem" type="button" data-origem="visita" onclick="escolherOrigem('visita')">📍 Visita<small>estou na obra</small></button>
+          <button class="grande-origem" type="button" data-origem="telefone" onclick="escolherOrigem('telefone')">📞 Telefone / Indicação<small>não estou na obra</small></button>
+        </div>
+        <div class="aviso-telefone" id="p-telefone" hidden><b>📞 Sem localização</b>
+          <span>A obra vai para a Lista com <b>Falta visita</b>. Quando passar lá, abra a ficha e toque em <b>📍 Estou na obra</b>.</span></div>
+      </div>
+      <div class="cartao" id="p-local" hidden>
+        <div class="rotulo">Localização</div>
+        <div class="gps" id="gps">
+          <div class="entre"><span id="gps-texto">📡 Ligando o GPS…</span><b class="mono" id="gps-precisao"></b></div>
+          <div class="medidor"><i id="gps-barra"></i></div>
+          <span class="dica" id="gps-dica"></span>
+        </div>
+        <div class="duas">
+          <button class="botao" id="gps-assim" onclick="salvarLocalizacao(true)" disabled>Salvar assim mesmo</button>
+          <button class="botao" id="gps-salvar" onclick="salvarLocalizacao(false)" disabled>📍 Salvar</button>
+        </div>
+      </div>
+      <div class="cartao">
+        <label class="rotulo" for="p-obs">Observação</label>
+        <div class="obs"><textarea class="campo" id="p-obs" placeholder="Fale ou escreva…"></textarea>
+          <button class="btn-mic" type="button" onclick="ditar('p-obs', this)" aria-label="Ditado por voz">🎤</button></div>
+        <div class="dica" id="p-obs-status"></div>
+      </div>
+    </div>
+    <button class="salvar-fixo" onclick="salvarProspeccao()">SALVAR PROSPECÇÃO</button>
+  </section>
+
+  <!-- ABA MAPA (A3) -->
+  <section class="vista" id="vista-mapa">
+    <div class="barra-filtros" id="filtros"></div>
+    <div class="contagem" id="contagem"></div>
+    <div id="mapa-caixa">
+      <div id="mapa"></div>
+      <div class="mapa-vazio" id="mapa-vazio" hidden>
+        <div style="font-size: 44px">🗺️</div>
+        <b>Nenhuma prospecção com localização ainda.</b>
+        <span>As obras que você salvar na aba Prospecção aparecem aqui.</span>
+      </div>
+      <button class="btn-centro" id="btn-centro" onclick="centralizar()" aria-label="Centralizar em mim">🎯</button>
+      <button class="btn-prox" id="btn-prox" onclick="estouProximo()">📍 Estou próximo?</button>
+      <div class="painel-prox" id="painel-prox">
+        <div class="entre"><b id="prox-cont"></b><span id="prox-gps" class="dica"></span></div>
+        <div class="chips" id="prox-raios"></div>
+        <div class="linha">
+          <button class="botao pequeno principal" onclick="abrirListaProx()">📋 Listar</button>
+          <button class="botao pequeno" onclick="estouProximo()">🔄 Atualizar</button>
+          <button class="botao pequeno" onclick="sairProximo()">✕ Sair</button>
+        </div>
+      </div>
+      <div class="lista-prox" id="lista-prox">
+        <div class="lista-topo"><span id="lista-titulo"></span><button class="botao pequeno" onclick="fecharListaProx()">✕ Fechar</button></div>
+        <div class="lista-corpo" id="lista-corpo"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA LISTA (A4): toca na obra para completar; Validar e exportar (§2.4 e §2.5) -->
+  <section class="vista" id="vista-lista">
+    <div class="form">
+      <button class="botao principal" id="btn-exportar" onclick="abrirExportar()">📤 Validar e exportar</button>
+      <button class="botao" onclick="gerarCopia()">💻 Gerar arquivo para o computador</button>
+      <div class="linha" style="flex-wrap: nowrap">
+        <input class="campo" id="l-busca" placeholder="🔎 Buscar obra ou construtora" oninput="montarLista()" autocomplete="off" style="flex: 1; min-width: 0">
+        <button class="botao" id="l-falta-botao" onclick="abrirFiltroFalta()" style="flex: none">⚙ O que falta</button>
+      </div>
+      <div class="painel-falta" id="l-falta" hidden></div>
+      <div id="lista" class="itens"></div>
+    </div>
+  </section>
+</div>
+
+<!-- FICHA DA OBRA: completar depois (tipo, volume, contatos, proposta, perdida) -->
+<section class="tela-cheia" id="ficha">
+  <div class="lista-topo"><span id="f-titulo">Ficha da obra</span><button class="botao pequeno" onclick="fecharFicha()">✕ Fechar</button></div>
+  <div class="form rolar">
+    <div id="f-recado" hidden></div>
+    <div class="cartao">
+      <label class="rotulo" for="f-construtora">Construtora ou cliente</label>
+      <input class="campo" id="f-construtora" autocomplete="off">
+      <label class="rotulo" for="f-obra">Obra</label>
+      <input class="campo" id="f-obra" autocomplete="off">
+    </div>
+    <div class="cartao" id="f-lugar">
+      <div class="duas">
+        <div><label class="rotulo" for="f-cidade">Cidade</label><select class="campo" id="f-cidade" onchange="escolherCidade()"></select></div>
+        <div><label class="rotulo" for="f-bairro">Bairro</label><select class="campo" id="f-bairro" onchange="ficha.bairro=this.value||null"></select></div>
+      </div>
+      <button class="botao" id="f-lugar-botao" onclick="lugarDaFicha()">📍 Preencher pela localização</button>
+      <div class="dica" id="f-lugar-dica"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Etapa</div>
+      <div class="chips" id="f-etapas"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Tipo de obra</div>
+      <div class="chips" id="f-tipos"></div>
+      <label class="rotulo" for="f-volume">Volume estimado (m³)</label>
+      <input class="campo" id="f-volume" inputmode="decimal" autocomplete="off" placeholder="Ex.: 37, 250, 1.800">
+      <div class="dica" id="f-volume-dica"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Já tem fornecedor?</div>
+      <div class="chips" id="f-tem"></div>
+      <div class="duas" id="f-fornecedores" hidden>
+        <div><label class="rotulo" for="f-concreto">Concreto de</label><select class="campo" id="f-concreto"></select></div>
+        <div><label class="rotulo" for="f-argamassa">Argamassa de</label><select class="campo" id="f-argamassa"></select></div>
+      </div>
+    </div>
+    <div class="cartao">
+      <div class="entre"><div class="rotulo">Contatos</div><button class="botao pequeno" onclick="novoContato()">➕ Contato</button></div>
+      <div id="f-contatos" class="itens"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Há proposta ativa?</div>
+      <div class="chips" id="f-proposta"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Perdida ou fechada?</div>
+      <div class="chips" id="f-perdida"></div>
+      <div id="f-fecha" hidden>
+        <div class="duas" style="margin-top: 8px">
+          <div><label class="rotulo" for="f-fechada-em">Data</label><input class="campo" type="date" id="f-fechada-em"></div>
+          <div><label class="rotulo" for="f-fechada-volume">Volume (m³)</label><input class="campo" id="f-fechada-volume" inputmode="decimal" autocomplete="off"></div>
+        </div>
+        <div class="rotulo" style="margin: 10px 0 6px">Produto</div>
+        <div class="chips" id="f-fechada-produto"></div>
+      </div>
+      <div id="f-perda" hidden>
+        <div class="rotulo" style="margin: 6px 0">Motivo</div>
+        <div class="chips" id="f-motivos"></div>
+        <input class="campo" id="f-motivo-texto" placeholder="Conte o motivo" style="margin-top: 8px" hidden>
+        <div class="rotulo" style="margin: 10px 0 6px">Perdida para</div>
+        <div class="duas">
+          <div><label class="rotulo" for="f-perdida-concreto">Concreto</label><select class="campo" id="f-perdida-concreto"></select></div>
+          <div><label class="rotulo" for="f-perdida-argamassa">Argamassa</label><select class="campo" id="f-perdida-argamassa"></select></div>
+        </div>
+      </div>
+    </div>
+    <div class="cartao">
+      <label class="rotulo" for="f-obs">Observação</label>
+      <div class="obs"><textarea class="campo" id="f-obs"></textarea>
+        <button class="btn-mic" type="button" onclick="ditar('f-obs', this)" aria-label="Ditado por voz">🎤</button></div>
+      <div class="dica" id="f-obs-status"></div>
+    </div>
+    <div class="cartao" id="f-info"></div>
+    <button class="botao principal" id="f-estou" onclick="abrirCorrigir()" style="padding: 14px; font-size: 16px">📍 Estou na obra</button>
+    <button class="botao" id="f-igual" onclick="continuaIgual()" style="padding: 12px" hidden>✓ Continua igual (nada mudou)</button>
+    <div class="cartao">
+      <button class="botao perigo" onclick="excluirDaFicha()">🗑 Excluir esta prospecção</button>
+      <div class="dica">Use quando marcou errado. Se ela já foi para o gerente, ele confirma a exclusão no programa.</div>
+    </div>
+  </div>
+  <button class="salvar-fixo" onclick="salvarFicha()">SALVAR</button>
+</section>
+
+<!-- ESTOU NA OBRA: a localização só vem do GPS, na obra (23/11/2026) -->
+<section class="tela-cheia" id="corrigir">
+  <div class="lista-topo"><span>📍 Estou na obra</span><button class="botao pequeno" onclick="fecharCorrigir()">✕ Fechar</button></div>
+  <div class="form rolar">
+    <div class="cartao">
+      <div id="c-mapa"></div>
+      <div class="dica" id="c-legenda"></div>
+    </div>
+    <div class="cartao">
+      <div class="rotulo">Localização pelo GPS, aqui na obra</div>
+      <div class="gps" id="c-gps"><div class="entre"><b id="c-gps-texto">📡 Ligando o GPS…</b><span id="c-gps-precisao"></span></div></div>
+      <button class="botao" id="c-gps-usar" onclick="usarGpsCorrigir()" disabled>📍 Usar minha posição agora</button>
+      <div class="dica">O botão fica verde quando o GPS chega na precisão boa. Se o sinal estiver ruim, dá para usar assim mesmo.</div>
+    </div>
+  </div>
+  <button class="salvar-fixo" id="c-salvar" onclick="confirmarCorrigir()" disabled>USAR ESTA LOCALIZAÇÃO</button>
+</section>
+
+<!-- VALIDAR E EXPORTAR (§2.5) -->
+<section class="tela-cheia" id="exportar">
+  <div class="lista-topo"><span>📤 Validar e exportar</span><button class="botao pequeno" onclick="fecharTela('exportar')">✕ Fechar</button></div>
+  <div class="form rolar">
+    <div class="cartao" id="e-resumo"></div>
+    <div id="e-lista" class="itens"></div>
+  </div>
+  <button class="salvar-fixo" id="e-botao" onclick="confirmarExportar()">EXPORTAR</button>
+</section>
+
+<!-- Janela genérica (perguntas) -->
+<div class="fundo-janela" id="janela" onclick="if (event.target === this) fecharJanela(this)">
+  <div class="janela">
+    <h3 id="j-titulo"></h3>
+    <p id="j-texto"></p>
+    <div id="j-extra"></div>
+    <div class="botoes" id="j-botoes"></div>
+  </div>
+</div>
+
+<input type="file" id="arquivo-cartao" accept="*/*" hidden onchange="lerCartao(event)">
+<div class="aviso" id="aviso" role="status"></div>
+
+<script src="leaflet/leaflet.js"></script>
+<script src="leaflet/leaflet.markercluster.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
