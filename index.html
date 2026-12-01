@@ -49,6 +49,7 @@
     <button class="ativa" data-aba="prospeccao" onclick="mostrarAba('prospeccao')">🔍 Prospecção</button>
     <button data-aba="mapa" onclick="mostrarAba('mapa')">🗺️ Mapa</button>
     <button data-aba="lista" onclick="mostrarAba('lista')">📋 Lista</button>
+    <button data-aba="propostas" onclick="mostrarAba('propostas')">📄 Propostas</button>
   </nav>
 
   <!-- ABA PROSPECÇÃO (A2) -->
@@ -152,6 +153,15 @@
       <div id="lista" class="itens"></div>
     </div>
   </section>
+
+  <!-- ABA PROPOSTAS (01/12/2026): criar proposta sem obra e as feitas no celular -->
+  <section class="vista" id="vista-propostas">
+    <div class="form">
+      <button class="botao principal" onclick="criarNovaProposta()" style="padding: 14px; font-size: 16px">＋ Criar nova proposta</button>
+      <div class="rotulo">Feitas no celular</div>
+      <div id="pr-lista" class="itens"></div>
+    </div>
+  </section>
 </div>
 
 <!-- FICHA DA OBRA: completar depois (tipo, volume, contatos, proposta, perdida) -->
@@ -196,6 +206,7 @@
       <div class="entre"><div class="rotulo">Contatos</div><button class="botao pequeno" onclick="novoContato()">➕ Contato</button></div>
       <div id="f-contatos" class="itens"></div>
     </div>
+    <div class="cartao" id="f-propostas"></div>
     <div class="cartao">
       <div class="rotulo">Há proposta ativa?</div>
       <div class="chips" id="f-proposta"></div>
@@ -237,6 +248,41 @@
     </div>
   </div>
   <button class="salvar-fixo" onclick="salvarFicha()">SALVAR</button>
+</section>
+
+<!-- PROPOSTA: preencher e gerar o PDF (propostas.js) -->
+<section class="tela-cheia" id="proposta">
+  <div class="lista-topo"><span id="pr-titulo">Nova proposta</span><button class="botao pequeno" onclick="fecharProposta()">✕ Voltar</button></div>
+  <div class="form rolar">
+    <div class="dica" id="pr-numero"></div>
+    <div class="cartao">
+      <div class="rotulo">Obra</div>
+      <div class="com-sugestao" id="pr-busca-caixa">
+        <input class="campo" id="pr-busca" autocomplete="off" placeholder="🔎 Procurar nas minhas obras…" oninput="sugerirObra(this)" onblur="setTimeout(() => { document.getElementById('pr-sugestoes').hidden = true; }, 200)">
+        <div class="sugestoes" id="pr-sugestoes" hidden></div>
+      </div>
+      <div id="pr-obra-escolhida"></div>
+    </div>
+    <div class="cartao" id="pr-dest"></div>
+    <div class="cartao" id="pr-obra"></div>
+    <div id="pr-itens" class="itens"></div>
+    <div class="cartao" id="pr-bombas"></div>
+    <div class="cartao" id="pr-pagamento"></div>
+    <div class="cartao" id="pr-obs"></div>
+    <div class="cartao" id="pr-validade"></div>
+  </div>
+  <button class="salvar-fixo" onclick="confirmarGerar()">GERAR PDF E ENVIAR</button>
+</section>
+
+<!-- PRÉVIA DA PROPOSTA (igual ao PDF) -->
+<section class="tela-cheia" id="previa">
+  <div class="lista-topo"><span id="pv-titulo">Prévia</span>
+    <span class="linha"><button class="botao pequeno principal" id="pv-imprimir" onclick="imprimirPrevia()" hidden>🖨️ PDF</button>
+    <button class="botao pequeno" onclick="fecharTela('previa')">✕ Fechar</button></span></div>
+  <div class="dica" style="padding: 6px 12px">Toque na folha para aumentar ou diminuir.</div>
+  <div class="rolar" id="pv-rolar" style="background:#E5EAF0; padding: 8px 0; overflow-x: auto">
+    <div id="pv-caixa" style="overflow: hidden"><iframe id="pv-quadro" title="Proposta" style="width: 794px; height: 1123px; border: 0; background: #FFF; transform-origin: 0 0; display: block"></iframe></div>
+  </div>
 </section>
 
 <!-- ESTOU NA OBRA: a localização só vem do GPS, na obra (23/11/2026) -->
@@ -283,5 +329,7 @@
 <script src="leaflet/leaflet.js"></script>
 <script src="leaflet/leaflet.markercluster.js"></script>
 <script src="app.js"></script>
+<script src="proposta_pdf.js"></script>
+<script src="propostas.js"></script>
 </body>
 </html>

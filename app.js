@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.11.0";
+const VERSAO_APP = "0.12.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -65,11 +65,13 @@ let db = null, cartao = null, prospeccoes = [], locais = [];
 // ═══════════════════════════════════════════════ Banco do celular
 function abrirBanco() {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open(BANCO, 1);
+    // Versão 2 (01/12/2026): store "propostas" (as propostas feitas no celular, propostas.js).
+    const r = indexedDB.open(BANCO, 2);
     r.onupgradeneeded = e => {
       const d = e.target.result;
       if (!d.objectStoreNames.contains("config")) d.createObjectStore("config");
       if (!d.objectStoreNames.contains("prospeccoes")) d.createObjectStore("prospeccoes", {keyPath: "codigo"});
+      if (!d.objectStoreNames.contains("propostas")) d.createObjectStore("propostas", {keyPath: "codigo"});
     };
     r.onsuccess = e => ok(e.target.result);
     r.onerror = erro;
@@ -302,11 +304,12 @@ function mostrarAba(nome) {
   if (nome === "prospeccao") ligarGPS(); else desligarGPS();
   if (nome === "mapa") prepararMapa();
   if (nome === "lista") montarLista();
+  if (nome === "propostas") montarPropostas();
 }
 function atualizarSelo() {
-  const pend = locais.filter(pendente);
+  const pend = locais.filter(pendente), props = propostasPendentes().length;
   const selo = document.getElementById("selo");
-  selo.textContent = pend.length ? `${pend.length} para exportar` : "tudo exportado ✓";
+  selo.textContent = pend.length || props ? `${pend.length + props} para exportar` : "tudo exportado ✓";
   const dias = param("exportar_aviso_dias");
   const velha = pend.some(p => (Date.now() - new Date(p.atualizado_em.replace(" ", "T")).getTime()) / 86400000 >= dias);
   selo.className = "selo" + (velha ? " vermelho" : (pend.length ? " amarelo" : ""));
@@ -315,9 +318,11 @@ async function recarregar() {
   locais = (await todas()) || [];
   locais.sort((a, b) => (b.criado_em || "").localeCompare(a.criado_em || ""));
   prospeccoes = locais.filter(p => !p.excluida);
+  await carregarPropostas();
   atualizarSelo();
   if (mapa) desenharMapa(false);
   if (abaAtual === "lista") montarLista();
+  if (abaAtual === "propostas") montarPropostas();
 }
 
 // ═══════════════════════════════════════════════ GPS ao vivo (±30 m para ficar verde)
@@ -1082,6 +1087,7 @@ function montarFicha() {
   btn.hidden = dp == null;
   btn.className = "botao" + (parada(f) ? " ok" : "");
   document.getElementById("f-info").innerHTML = info.join("");
+  montarPropostasDaFicha();
 }
 function prepararFechada() {
   const f = ficha;
@@ -1236,8 +1242,17 @@ async function salvarFicha() {
 // ═══════════════════════════════════════════════ Validar e exportar (§2.5)
 function pacote() { return locais.filter(p => pendente(p) && !deOutro(p)).sort((a, b) => (a.atualizado_em || "").localeCompare(b.atualizado_em || "")); }
 function abrirExportar() {
-  const itens = pacote();
+  const itens = pacote(), props = propostasPendentes();
   const resumo = document.getElementById("e-resumo"), botao = document.getElementById("e-botao");
+  const linhaProps = props.length ? `<div class="aviso-fase">📄 ${props.length} proposta${props.length > 1 ? "s" : ""} vai junto: ${props.map(p => esc(p.numero)).join(", ")}</div>` : "";
+  if (!itens.length && props.length) {
+    resumo.innerHTML = `<div class="resumo-num">${props.length}</div><b>proposta${props.length > 1 ? "s" : ""} para mandar ao gerente</b>` + linhaProps;
+    document.getElementById("e-lista").innerHTML = "";
+    botao.hidden = false;
+    botao.textContent = `EXPORTAR ${props.length} ${props.length > 1 ? "PROPOSTAS" : "PROPOSTA"}`;
+    document.getElementById("exportar").classList.add("ver");
+    return;
+  }
   if (!itens.length) {
     resumo.innerHTML = '<div class="resumo-num">✓</div><b>Tudo exportado.</b><span class="suave">Não há prospecção nova ou alterada para mandar ao gerente.</span>';
     document.getElementById("e-lista").innerHTML = "";
@@ -1255,7 +1270,7 @@ function abrirExportar() {
     `<b>${[novas ? `${novas} nova${novas > 1 ? "s" : ""}` : "", alteradas ? `${alteradas} alterada${alteradas > 1 ? "s" : ""}` : "",
       excluidas ? `${excluidas} excluída${excluidas > 1 ? "s" : ""}` : ""].filter(Boolean).join(" e ")} para mandar ao gerente</b>` +
     (faltas.length ? `<div class="falta">${esc(faltas.join(", "))}</div><span class="dica">Toque numa obra para completar, ou siga assim mesmo: nada é obrigatório.</span>`
-      : '<span class="dica">Todas completas 👍</span>') + avisoCopia();
+      : '<span class="dica">Todas completas 👍</span>') + linhaProps + avisoCopia();
   document.getElementById("e-lista").innerHTML = itens.map(p => {
     if (p.excluida) return `<div class="item toque" onclick="desfazerExclusao('${p.codigo}')">` +
       `<div class="titulo"><span style="text-decoration: line-through">${esc(p.obra || p.construtora || "Sem nome")}</span><span class="etiqueta excluir-tag">🗑 Excluir</span></div>` +
@@ -1282,13 +1297,15 @@ function nomeDoArquivo(itens) {
   // CAMILA - MODO RUA 01-10-26 - 15-10-26.json (do primeiro ao último dia do pacote; o Windows não aceita "/").
   const nome = normal(cartao.vendedor.nome).toUpperCase().replace(/[^A-Z0-9 \-]/g, "").trim() || "VENDEDOR";
   const dia = t => `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(2, 4)}`;
-  const datas = itens.map(p => p.atualizado_em || p.criado_em).sort();
+  const datas = itens.map(p => p.atualizado_em || p.criado_em).concat(itens.length ? [] : propostasPendentes().map(p => p.criado_em)).sort();
+  if (!datas.length) datas.push(agoraTexto());
   return `${nome} - MODO RUA ${dia(datas[0])} - ${dia(datas[datas.length - 1])}.json`;
 }
 function confirmarExportar() {
-  const itens = pacote();
-  if (!itens.length) return;
-  perguntar(`Exportar ${itens.length} prospecç${itens.length > 1 ? "ões" : "ão"} para o gerente?`,
+  const itens = pacote(), props = propostasPendentes().length;
+  if (!itens.length && !props) return;
+  perguntar(itens.length ? `Exportar ${itens.length} prospecç${itens.length > 1 ? "ões" : "ão"} para o gerente?` + (props ? ` (e ${props} proposta${props > 1 ? "s" : ""})` : "")
+    : `Exportar ${props} proposta${props > 1 ? "s" : ""} para o gerente?`,
     "Vai abrir o compartilhar do Android: escolha o WhatsApp e mande para o Leonardo.\nO que for exportado vale como aprovado por você.", [
       {texto: "📤 Exportar", classe: "principal", acao: () => exportar(itens)},
       {texto: "Cancelar"}]);
@@ -1300,6 +1317,8 @@ function arquivoDeEnvio(itens) {
     vendedor: {codigo: cartao.vendedor.codigo, nome: cartao.vendedor.nome},
     // situacao "novo" = prospecção nova; "alterado" = atualização de uma já enviada.
     prospeccoes: itens,
+    // Propostas feitas no celular desde o último envio (o PDF abre igual no programa do gerente).
+    propostas: propostasPendentes(),
   };
 }
 async function compartilhar(nome, json, texto, titulo) {
@@ -1323,22 +1342,23 @@ function baixarArquivo(nome, json) {
   }
 }
 async function exportar(itens) {
-  const json = JSON.stringify(arquivoDeEnvio(itens), null, 1);
+  const envio = arquivoDeEnvio(itens), json = JSON.stringify(envio, null, 1);
+  const marcar = () => marcarExportados(itens, envio.propostas);
   try {
-    await compartilhar(nomeDoArquivo(itens), json, `${itens.length} prospecção(ões) de ${cartao.vendedor.nome}`, "Mandar para o gerente");
+    await compartilhar(nomeDoArquivo(itens), json, `${itens.length} prospecção(ões)${envio.propostas.length ? ` e ${envio.propostas.length} proposta(s)` : ""} de ${cartao.vendedor.nome}`, "Mandar para o gerente");
   } catch (e) {
     // Alguns Androids dizem "cancelado" mesmo com o arquivo enviado pelo WhatsApp: pergunta.
     if (e && /cancel/i.test(String(e.message || e))) {
       perguntar("O arquivo foi enviado?", "O Android avisou que o envio foi cancelado, mas às vezes ele avisa isso mesmo quando o arquivo foi enviado.", [
-        {texto: "Sim, foi enviado", classe: "principal", acao: () => marcarExportados(itens)},
+        {texto: "Sim, foi enviado", classe: "principal", acao: marcar},
         {texto: "Não foi", acao: () => aviso("Envio cancelado. Nada mudou.")}]);
       return;
     }
     aviso("Erro ao exportar. Tente de novo.", true); return;
   }
-  await marcarExportados(itens);
+  await marcar();
 }
-async function marcarExportados(itens) {
+async function marcarExportados(itens, props) {
   // Exportada = APROVADA pelo vendedor: some a marca de nova (§2.5, passo 4).
   const agora = agoraTexto();
   for (const p of itens) {
@@ -1346,10 +1366,11 @@ async function marcarExportados(itens) {
     // Se mexeu nela durante o compartilhar, continua pendente para o próximo envio.
     if (atual && atual.atualizado_em === p.atualizado_em) { atual.situacao = "aprovado"; atual.exportado_em = agora; await guardar(atual); }
   }
+  for (const p of props || []) { p.exportado_em = agora; await guardarProposta(p); }
   await gravarConfig("ultima_exportacao", agora);
   await recarregar();
   fecharTela("exportar");
-  aviso(`${itens.length} prospecção(ões) exportada(s) ✓`);
+  aviso(itens.length ? `${itens.length} prospecção(ões) exportada(s) ✓` : `${(props || []).length} proposta(s) exportada(s) ✓`);
 }
 function verificarAvisos() {
   // Lembra de exportar quando há prospecção há X dias ou mais sem exportar (parâmetro, padrão 7).

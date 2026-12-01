@@ -1,0 +1,428 @@
+// Prospecção Azul · PROPOSTA no celular (desenho aprovado pelo Leonardo em 01/12/2026).
+// - Aba 📄 Propostas: "＋ Criar nova proposta" (Argamassa ou Concreto) e as feitas no celular.
+// - Ficha da obra: "📄 Fazer proposta" já preenche obra, construtora e contato.
+// - Proposta sem obra (cliente ligou): ao gerar o PDF vira prospecção 📞 Telefone/Indicação (Falta visita).
+// - Gerar o PDF marca "Há proposta ativa" = Sim e a proposta vai para o gerente no próximo "Validar e exportar".
+// O desenho do PDF é o proposta_pdf.js (o mesmo do programa do gerente). As listas, os textos fixos,
+// a assinatura e a numeração (P-2026-FS-001) vêm no cartão/mapa (cartao.proposta).
+"use strict";
+
+const MAX_ITENS = {argamassa: 5, concreto: 3};
+const TIPOS_BOMBA = ["Estacionária", "Lança"];
+const BRITAS = ["0", "1", "0 e 1"];
+let propostas = [];   // as propostas feitas neste celular (store "propostas")
+let pr = null;        // a proposta sendo preenchida
+
+const FONTES_ARIAL = "<style>"
+  + "@font-face{font-family:Arial;src:url(fontes/LiberationSans-Regular.ttf)}"
+  + "@font-face{font-family:Arial;font-weight:bold;src:url(fontes/LiberationSans-Bold.ttf)}"
+  + "@font-face{font-family:Arial;font-style:italic;src:url(fontes/LiberationSans-Italic.ttf)}"
+  + "@font-face{font-family:Arial;font-weight:bold;font-style:italic;src:url(fontes/LiberationSans-BoldItalic.ttf)}"
+  + "</style>";
+
+function cfgProp() { return cartao && cartao.proposta; }
+function listaProp(nome) { const c = cfgProp(); return (c && c.listas && c.listas[nome]) || []; }
+async function carregarPropostas() {
+  propostas = (await tx("propostas", "readonly", s => s.getAll())) || [];
+  propostas.sort((a, b) => (b.criado_em || "").localeCompare(a.criado_em || ""));
+}
+const guardarProposta = p => tx("propostas", "readwrite", s => s.put(p));
+function propostasPendentes() { return propostas.filter(p => !p.exportado_em && p.vendedor_codigo === cartao.vendedor.codigo); }
+function dinheiro(n) { return PropostaPDF.reais(n) || "R$ 0,00"; }
+function hojeIso() { return agoraTexto().slice(0, 10); }
+
+// Número: P-ANO-SIGLA-SEQ. O último que o gerente já recebeu vem no cartão; o celular soma as dele.
+function proximoNumero() {
+  const c = cfgProp(), ano = Number(hojeIso().slice(0, 4)), sigla = c.sigla;
+  let ult = c.numeracao && Number(c.numeracao.ano) === ano ? Number(c.numeracao.ultimo) || 0 : 0;
+  const re = new RegExp(`^P-${ano}-${sigla}-(\\d+)$`);
+  propostas.forEach(p => { const m = re.exec(p.numero || ""); if (m) ult = Math.max(ult, Number(m[1])); });
+  return `P-${ano}-${sigla}-${String(ult + 1).padStart(3, "0")}`;
+}
+
+// ═══════════════════════════════════════════════ Aba Propostas
+function montarPropostas() {
+  const caixa = document.getElementById("pr-lista");
+  if (!caixa) return;
+  const minhas = propostas.filter(p => p.vendedor_codigo === cartao.vendedor.codigo);
+  caixa.innerHTML = minhas.length ? minhas.map(p => {
+    const obra = p.obra && p.obra.nome ? p.obra.nome : "";
+    return `<div class="item"><div class="titulo"><span>${esc(p.numero)} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}</span>` +
+      (p.exportado_em ? '<span class="etiqueta">exportada ✓</span>' : '<span class="etiqueta novo">a exportar</span>') + "</div>" +
+      `<div>${esc(p.destinatario && p.destinatario.nome || "")}</div>` +
+      `<div class="suave">${[obra, PropostaPDF.volumeTotal(p) ? fmtVolume(PropostaPDF.volumeTotal(p)) + " m³" : "", PropostaPDF.total(p) ? dinheiro(PropostaPDF.total(p)) : "",
+        PropostaPDF.dataCurta(p.data)].filter(Boolean).map(esc).join(" · ")}</div>` +
+      `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}</div>` +
+      `<div class="linha"><button class="botao pequeno" onclick="verProposta('${p.codigo}')">👁️ Ver</button>` +
+      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">📤 Enviar de novo</button></div></div>`;
+  }).join("") : '<div class="suave" style="text-align:center;padding:24px">Nenhuma proposta ainda.<br>Toque em <b>＋ Criar nova proposta</b> ou abra uma obra na Lista e toque em <b>📄 Fazer proposta</b>.</div>';
+}
+function vencida(p) {
+  const d = new Date(p.data + "T00:00:00"); d.setDate(d.getDate() + (Number(p.validade_dias) || 0));
+  return d < new Date(hojeIso() + "T00:00:00");
+}
+function semConfig() {
+  if (cfgProp()) return false;
+  perguntar("Falta o cartão novo", "Para fazer proposta, o app precisa do cartão (ou mapa) novo do gerente, que traz os traços, os prazos do boleto, a sua assinatura e o número da proposta.\nPeça ao Leonardo um mapa novo.", [{texto: "Entendi", classe: "principal"}]);
+  return true;
+}
+function escolherTipo(titulo, texto, aoEscolher) {
+  perguntar(titulo, texto, [
+    {texto: "🧱 Argamassa", classe: "principal", acao: () => aoEscolher("argamassa")},
+    {texto: "🏗️ Concreto", classe: "principal", acao: () => aoEscolher("concreto")},
+    {texto: "Cancelar"}]);
+}
+function criarNovaProposta() {
+  if (semConfig()) return;
+  escolherTipo("Nova proposta de…", "Cliente ligou? Pode fazer a proposta antes da prospecção. No fim ela vira uma obra 📞 sem visita na sua Lista.",
+    tipo => abrirProposta(tipo, null));
+}
+function fazerPropostaDaObra() {
+  if (!ficha || semConfig()) return;
+  const cod = ficha.codigo, nome = ficha.obra || ficha.construtora || "esta obra";
+  escolherTipo(`Proposta para ${nome}`, "Obra, construtora e contato já vêm preenchidos.", tipo => abrirProposta(tipo, cod));
+}
+
+// ═══════════════════════════════════════════════ Formulário
+function itemNovo(tipo) {
+  return tipo === "concreto"
+    ? {produto: "concreto", fck: "", abatimento: "", brita: "", cb: "", utilizacao: "", adicao: "", volume: "", preco: ""}
+    : {traco: "", volume: "", preco: "", obs: ""};
+}
+function abrirProposta(tipo, obraCodigo) {
+  const c = cfgProp();
+  pr = {tipo, obra_codigo: null, destinatario: {nome: "", ac: "", telefone: "", doc: "", email: ""},
+    obra: {nome: "", endereco: "", bairro: "", cidade: ""}, itens: [itemNovo(tipo)], bombas: [],
+    pagamento: {antecipado: true, boleto: ""}, boletoLigado: false, taxa_retorno: true, obs: "",
+    validade_dias: Number(c.validade_padrao) || 7};
+  if (obraCodigo) usarObra(obraCodigo);
+  document.getElementById("pr-titulo").textContent = `Nova proposta · ${tipo === "concreto" ? "Concreto" : "Argamassa"}`;
+  document.getElementById("pr-busca").value = "";
+  document.getElementById("pr-sugestoes").hidden = true;
+  montarFormProposta();
+  document.querySelector("#proposta .rolar").scrollTop = 0;
+  document.getElementById("proposta").classList.add("ver");
+}
+function usarObra(cod) {
+  const o = prospeccoes.find(x => x.codigo === cod);
+  if (!o) return;
+  pr.obra_codigo = cod;
+  const ct = (o.contatos || []).find(x => x.nome || x.telefone) || {};
+  const d = pr.destinatario;
+  d.nome = o.construtora || d.nome; d.ac = ct.nome || d.ac; d.telefone = ct.telefone || d.telefone;
+  pr.obra.nome = o.obra || pr.obra.nome; pr.obra.bairro = o.bairro || pr.obra.bairro; pr.obra.cidade = o.cidade || pr.obra.cidade;
+}
+function fecharProposta() { fecharTela("proposta"); pr = null; }
+function sugerirObra(campo) {
+  const caixa = document.getElementById("pr-sugestoes");
+  const partes = normal(campo.value).split(/\s+/).filter(Boolean);
+  if (!partes.length) { caixa.hidden = true; return; }
+  const achadas = prospeccoes.filter(p => !deOutro(p) && !p.excluida && partes.every(x => normal(`${p.obra} ${p.construtora}`).includes(x))).slice(0, 8);
+  caixa.innerHTML = achadas.map(p => `<div data-cod="${esc(p.codigo)}"><b>${esc(p.obra || p.construtora || "Sem nome")}</b>` +
+    (p.obra && p.construtora ? `<br><span class="suave">${esc(p.construtora)}</span>` : "") + "</div>").join("") ||
+    '<div class="suave">Nenhuma obra sua com esse nome.</div>';
+  caixa.querySelectorAll("[data-cod]").forEach(el => el.addEventListener("pointerdown", e => {
+    e.preventDefault(); usarObra(el.dataset.cod); campo.value = ""; caixa.hidden = true; montarFormProposta();
+  }));
+  caixa.hidden = false;
+}
+function tirarObra() { pr.obra_codigo = null; montarFormProposta(); }
+
+// Campo de texto ligado ao objeto pr (caminho "destinatario.nome", "itens.0.volume"…).
+function prCampo(caminho, rotulo, extra) {
+  const v = caminho.split(".").reduce((o, k) => (o == null ? "" : o[k]), pr);
+  return `${rotulo ? `<label class="rotulo-campo">${rotulo}</label>` : ""}<input class="campo" value="${esc(v)}" autocomplete="off" ${extra || ""} oninput="prMudar('${caminho}', this.value)">`;
+}
+function prMudar(caminho, valor) {
+  const k = caminho.split("."), ultimo = k.pop();
+  k.reduce((o, x) => o[x], pr)[ultimo] = valor;
+  if (/^itens\.\d+\.(volume|preco)$/.test(caminho)) mostrarTotal();
+  if (/^itens\.\d+\.traco$/.test(caminho)) montarFormProposta();
+}
+function prChips(opcoes, atual, acao, travado) {
+  return `<div class="chips${travado ? " travado" : ""}">` + opcoes.map(o => {
+    const [v, r] = Array.isArray(o) ? o : [o, o];
+    return `<span class="chip${String(v) === String(atual) ? " on" : ""}" onclick="${acao}(${esc(JSON.stringify(v))})">${esc(r)}</span>`;
+  }).join("") + "</div>";
+}
+function mostrarTotal() {
+  const el = document.getElementById("pr-total");
+  if (el) el.innerHTML = `Valor total <b>${dinheiro(PropostaPDF.total(pr))}</b>`;
+}
+function montarFormProposta() {
+  const c = cfgProp(), arg = pr.tipo === "argamassa";
+  document.getElementById("pr-numero").innerHTML = `Número: <b>${esc(proximoNumero())}</b> <span class="suave">(série ${esc(c.sigla)})</span>`;
+  // Obra
+  const o = pr.obra_codigo && prospeccoes.find(x => x.codigo === pr.obra_codigo);
+  document.getElementById("pr-obra-escolhida").innerHTML = o
+    ? `<div class="obra-escolhida"><div><b>${esc(o.obra || o.construtora || "Sem nome")}</b>${o.obra && o.construtora ? `<br><span class="suave">${esc(o.construtora)}</span>` : ""}</div>` +
+      '<button class="botao pequeno" onclick="tirarObra()">Trocar</button></div>'
+    : '<div class="aviso-telefone"><b>📞 Obra nova</b><span>Não achou? Preencha abaixo. Ao gerar o PDF, ela entra na sua Lista como prospecção <b>Telefone / Indicação</b> com <b>Falta visita</b>.</span></div>';
+  document.getElementById("pr-busca-caixa").hidden = !!o;
+  // Destinatário e obra
+  document.getElementById("pr-dest").innerHTML = '<div class="rotulo">Destinatário</div>' +
+    prCampo("destinatario.nome", "Nome / empresa *") +
+    `<div class="duas"><div>${prCampo("destinatario.ac", "A/C")}</div><div>${prCampo("destinatario.telefone", "Telefone", 'type="tel" inputmode="tel"')}</div></div>` +
+    `<div class="duas"><div>${prCampo("destinatario.doc", "CNPJ / CPF", 'inputmode="numeric" placeholder="opcional"')}</div><div>${prCampo("destinatario.email", "E-mail", 'type="email" placeholder="opcional"')}</div></div>`;
+  document.getElementById("pr-obra").innerHTML = '<div class="rotulo">Obra</div>' + prCampo("obra.nome", "Nome da obra") +
+    prCampo("obra.endereco", "Endereço") +
+    `<div class="duas"><div>${prCampo("obra.bairro", "Bairro")}</div><div>${prCampo("obra.cidade", "Cidade")}</div></div>`;
+  // Itens
+  const max = MAX_ITENS[pr.tipo];
+  document.getElementById("pr-itens").innerHTML = pr.itens.map((it, i) => `<div class="cartao">
+      <div class="entre"><div class="rotulo">${arg ? "Argamassa" : "Concreto"} · item ${i + 1}</div>${pr.itens.length > 1 ? `<button class="botao pequeno perigo" onclick="tirarItem(${i})">🗑</button>` : ""}</div>
+      ${arg ? itemArgamassa(it, i) : itemConcreto(it, i)}
+    </div>`).join("") +
+    `<div class="entre">${pr.itens.length < max ? `<button class="botao" onclick="maisItem()">＋ Item (até ${max})</button>` : `<span class="dica">Máximo de ${max} itens</span>`}<span id="pr-total"></span></div>`;
+  mostrarTotal();
+  // Bombas (concreto)
+  const bombas = document.getElementById("pr-bombas");
+  bombas.hidden = arg;
+  if (!arg) {
+    bombas.innerHTML = '<div class="rotulo">Bombeamento</div><div class="linha">' + TIPOS_BOMBA.map(t =>
+      `<label class="marca"><input type="checkbox" ${pr.bombas.some(b => b.tipo === t) ? "checked" : ""} onchange="ligarBomba('${t}', this.checked)"> ${t}</label>`).join("") + "</div>" +
+      pr.bombas.map(b => { const i = pr.bombas.indexOf(b); return `<div class="sub-cartao"><b>${esc(b.tipo)}</b>
+        <div class="duas"><div>${prCampo(`bombas.${i}.volume`, "Volume m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.preco_m3`, "Valor R$/m³", 'inputmode="decimal"')}</div></div>
+        <div class="duas"><div>${prCampo(`bombas.${i}.vol_min`, "Volume taxa mínima m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.taxa_min`, "Taxa mínima R$", 'inputmode="decimal"')}</div></div></div>`; }).join("") +
+      (pr.bombas.length ? "" : '<div class="dica">Sem bomba: marque Estacionária e/ou Lança se for bombeado.</div>');
+  }
+  // Pagamento
+  const pg = pr.pagamento;
+  document.getElementById("pr-pagamento").innerHTML = '<div class="rotulo">Forma e prazo de pagamento</div><div class="duas">' +
+    `<button type="button" class="opcao-pag${pg.antecipado ? " on" : ""}" onclick="ligarPagamento('antecipado')">${pg.antecipado ? "✓ " : ""}Antecipado<small>Pix ou cartão</small></button>` +
+    `<button type="button" class="opcao-pag${pr.boletoLigado ? " on" : ""}" onclick="ligarPagamento('boleto')">${pr.boletoLigado ? "✓ " : ""}Boleto<small>após o faturamento</small></button></div>` +
+    (pr.boletoLigado ? '<div class="rotulo-campo">Prazo do boleto</div>' + prChips(listaProp("prazos_boleto"), pg.boleto, "escolherPrazo") : "") +
+    `<div class="dica">${pg.antecipado && pr.boletoLigado && pg.boleto ? `No PDF saem as duas: <b>Antecipado</b> e <b>Boleto ${esc(pg.boleto)} após o faturamento — mediante consulta de crédito</b>. Para tirar uma, toque nela de novo.`
+      : pr.boletoLigado ? "Escolha o prazo: no PDF sai “mediante consulta de crédito” ao lado." : "Já vem marcado Antecipado. Tocou em Boleto, aparecem os prazos."}</div>`;
+  // Observações e validade
+  const t = c.textos || {};
+  document.getElementById("pr-obs").innerHTML = '<div class="rotulo">Observações</div>' +
+    (arg && t.taxa_retorno ? `<label class="marca"><input type="checkbox" ${pr.taxa_retorno ? "checked" : ""} onchange="pr.taxa_retorno=this.checked"> Taxa de retorno de material: <b>${esc(t.taxa_retorno)}</b></label>` : "") +
+    `<textarea class="campo" placeholder="Observação (opcional): sai no PDF" oninput="pr.obs=this.value">${esc(pr.obs)}</textarea>`;
+  document.getElementById("pr-validade").innerHTML = '<div class="rotulo">Validade</div>' +
+    prChips((c.validades || [7]).map(d => [Number(d), `${d} dias`]), pr.validade_dias, "escolherValidade") +
+    '<button class="botao" onclick="visualizarProposta()">👁️ Visualizar</button>';
+}
+function itemArgamassa(it, i) {
+  const tracos = listaProp("tracos_argamassa").concat(it.traco && !listaProp("tracos_argamassa").includes(it.traco) ? [it.traco] : []);
+  const est = PropostaPDF.estabilizacao(it.traco);
+  return `<label class="rotulo-campo">Traço</label><select class="campo" onchange="prMudar('itens.${i}.traco', this.value)"><option value="">Escolha o traço…</option>` +
+    tracos.map(t => `<option${t === it.traco ? " selected" : ""}>${esc(t)}</option>`).join("") + "</select>" +
+    (it.traco ? `<div class="dica">Estabilização no PDF: <b>${esc(est || "—")}</b></div>` : "") +
+    `<div class="duas"><div>${prCampo(`itens.${i}.volume`, "Volume m³", 'inputmode="decimal"')}</div><div>${prCampo(`itens.${i}.preco`, "Valor R$/m³ (livre)", 'inputmode="decimal"')}</div></div>` +
+    prCampo(`itens.${i}.obs`, "Obs. do item", 'placeholder="opcional"');
+}
+function itemConcreto(it, i) {
+  const cp = PropostaPDF.ehContrapiso(it);
+  const col = (rotulo, lista, campo) => `<div class="rotulo-campo${cp ? " apagado" : ""}">${rotulo}</div>` + prChips(lista, it[campo], `(v => escolherColuna(${i}, '${campo}', v))`, cp);
+  return '<div class="rotulo-campo">Produto</div>' +
+    prChips([["concreto", "Concreto"]].concat(listaProp("contrapisos").map(x => [x, nomeCurto(x)])), it.produto, `(v => escolherColuna(${i}, 'produto', v))`) +
+    (cp ? '<div class="dica" style="color:#C2410C">Contrapiso: as colunas do concreto ficam travadas e sai <b>B</b> (bombeável).</div>' : "") +
+    col("FCK (MPa)", listaProp("fck"), "fck") + col("Abatimento (cm)", listaProp("abatimento"), "abatimento") +
+    `<div class="duas"><div>${col("Brita", BRITAS, "brita")}</div><div><div class="rotulo-campo">C / B</div>${prChips([["C", "C"], ["B", "B"]], cp ? "B" : it.cb, `(v => escolherColuna(${i}, 'cb', v))`, cp)}</div></div>` +
+    col("Utilização", listaProp("utilizacao"), "utilizacao") + col("Adição", listaProp("adicao"), "adicao") +
+    `<div class="duas"><div>${prCampo(`itens.${i}.volume`, "Volume m³", 'inputmode="decimal"')}</div><div>${prCampo(`itens.${i}.preco`, "Valor R$/m³ (livre)", 'inputmode="decimal"')}</div></div>`;
+}
+function nomeCurto(x) {
+  // "ARGAMASSA PARA CONTRAPISO BOMBEÁVEL" → "Contrapiso bombeável" (só no botão; no PDF vai o nome inteiro).
+  const t = x.replace(/^ARGAMASSA PARA /i, "").toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function escolherColuna(i, campo, v) {
+  const it = pr.itens[i];
+  it[campo] = it[campo] === v && campo !== "produto" ? "" : v;
+  if (campo === "produto" && PropostaPDF.ehContrapiso(it)) { it.cb = "B"; it.fck = ""; it.abatimento = ""; it.brita = ""; it.utilizacao = ""; it.adicao = ""; }
+  montarFormProposta();
+}
+function maisItem() { if (pr.itens.length < MAX_ITENS[pr.tipo]) { pr.itens.push(itemNovo(pr.tipo)); montarFormProposta(); } }
+function tirarItem(i) { pr.itens.splice(i, 1); montarFormProposta(); }
+function ligarBomba(tipo, sim) {
+  const b = cfgProp().bomba || {}, txt = n => (n == null || Number(n) === 0 ? "" : String(n).replace(".", ","));
+  if (sim && !pr.bombas.some(x => x.tipo === tipo)) pr.bombas.push({tipo, volume: "", preco_m3: "", vol_min: txt(b.vol_min), taxa_min: txt(b.taxa_min)});
+  if (!sim) pr.bombas = pr.bombas.filter(x => x.tipo !== tipo);
+  pr.bombas.sort((a, b2) => TIPOS_BOMBA.indexOf(a.tipo) - TIPOS_BOMBA.indexOf(b2.tipo));
+  montarFormProposta();
+}
+// Antecipado já vem marcado e só sai se tocar nele; Boleto liga os prazos.
+function ligarPagamento(qual) {
+  if (qual === "antecipado") pr.pagamento.antecipado = !pr.pagamento.antecipado;
+  else { pr.boletoLigado = !pr.boletoLigado; if (!pr.boletoLigado) pr.pagamento.boleto = ""; }
+  montarFormProposta();
+}
+function escolherPrazo(v) { pr.pagamento.boleto = pr.pagamento.boleto === v ? "" : v; montarFormProposta(); }
+function escolherValidade(v) { pr.validade_dias = v; montarFormProposta(); }
+
+// ═══════════════════════════════════════════════ Montar, conferir, visualizar
+function propostaPronta(numero) {
+  const c = cfgProp();
+  const limpo = o => { const r = {}; Object.keys(o).forEach(k => { r[k] = typeof o[k] === "string" ? o[k].trim() : o[k]; }); return r; };
+  const itens = pr.itens.map(limpo).filter(i => (pr.tipo === "argamassa" ? i.traco : true) && (i.volume || i.preco));
+  itens.forEach(i => { if (PropostaPDF.ehContrapiso(i)) { i.cb = "B"; } });
+  return {
+    numero, tipo: pr.tipo, data: hojeIso(), validade_dias: pr.validade_dias,
+    destinatario: limpo(pr.destinatario), obra: limpo(pr.obra), itens,
+    bombas: pr.tipo === "concreto" ? pr.bombas.map(limpo) : [],
+    pagamento: {antecipado: !!pr.pagamento.antecipado, boleto: pr.boletoLigado ? pr.pagamento.boleto : ""},
+    taxa_retorno: pr.tipo === "argamassa" && !!pr.taxa_retorno, obs: (pr.obs || "").trim(),
+    assinatura: Object.assign({}, c.assinatura), textos: Object.assign({}, c.textos),
+  };
+}
+function conferirProposta(p) {
+  if (!p.destinatario.nome) return "Preencha o nome do destinatário (cliente ou empresa).";
+  if (pr.tipo === "argamassa" && pr.itens.some(i => !i.traco && (i.volume || i.preco))) return "Escolha o traço de cada item.";
+  if (!p.itens.length) return pr.tipo === "argamassa" ? "Preencha pelo menos um item: traço, volume e valor." : "Preencha pelo menos um item: volume e valor.";
+  if (p.itens.some(i => PropostaPDF.numero(i.volume) === null)) return "Falta o volume (m³) de algum item.";
+  if (p.itens.some(i => PropostaPDF.numero(i.preco) === null)) return "Falta o valor (R$/m³) de algum item.";
+  if (p.bombas.some(b => PropostaPDF.numero(b.preco_m3) === null && PropostaPDF.numero(b.taxa_min) === null)) return "Bombeamento: preencha o valor por m³ (ou a taxa mínima) da bomba marcada.";
+  if (pr.boletoLigado && !p.pagamento.boleto) return "Escolha o prazo do boleto.";
+  if (!p.pagamento.antecipado && !p.pagamento.boleto) return "Escolha a forma de pagamento: Antecipado e/ou Boleto.";
+  return null;
+}
+function htmlDaProposta(p) { return PropostaPDF.html(p).replace("</head>", FONTES_ARIAL + "</head>"); }
+// Prévia: a folha inteira cabe na tela; tocar nela aumenta (para ler) e tocar de novo volta.
+let pvGrande = false;
+function escalaPrevia() {
+  const largura = document.getElementById("pv-rolar").clientWidth || window.innerWidth;
+  return pvGrande ? Math.max(1, largura / 794) * 1 : Math.min(1, largura / 794);
+}
+function ajustarPrevia() {
+  const quadro = document.getElementById("pv-quadro"), caixa = document.getElementById("pv-caixa"), e = escalaPrevia();
+  quadro.style.transform = `scale(${e})`;
+  caixa.style.height = (parseFloat(quadro.style.height) || 1123) * e + "px";
+  caixa.style.width = 794 * e + "px";
+}
+function zoomPrevia() { pvGrande = !pvGrande; ajustarPrevia(); }
+function mostrarDocumento(p, titulo) {
+  document.getElementById("pv-titulo").textContent = titulo;
+  pvGrande = false;
+  const quadro = document.getElementById("pv-quadro"), caixa = document.getElementById("pv-caixa");
+  const escala = escalaPrevia();
+  quadro.style.transform = `scale(${escala})`;
+  quadro.onload = () => {
+    let h = 1123;
+    try { h = Math.max(quadro.contentDocument.documentElement.scrollHeight, 1123); } catch (e) {}
+    quadro.style.height = h + "px"; ajustarPrevia();
+    try { quadro.contentDocument.addEventListener("click", zoomPrevia); } catch (e) {}
+  };
+  caixa.style.height = 1123 * escala + "px";
+  quadro.srcdoc = htmlDaProposta(p);
+  document.getElementById("previa").classList.add("ver");
+}
+function visualizarProposta() {
+  const p = propostaPronta(proximoNumero());
+  document.getElementById("pv-imprimir").hidden = true;
+  mostrarDocumento(p, `👁️ Prévia · ${p.numero}`);
+}
+function verProposta(cod) {
+  const p = propostas.find(x => x.codigo === cod);
+  if (!p) return;
+  document.getElementById("pv-imprimir").hidden = !NO_IPHONE;
+  mostrarDocumento(p, `📄 ${p.numero}`);
+}
+function imprimirPrevia() {
+  const q = document.getElementById("pv-quadro");
+  try { q.contentWindow.focus(); q.contentWindow.print(); } catch (e) { aviso("Não deu para abrir a impressão.", true); }
+}
+
+// ═══════════════════════════════════════════════ Gerar o PDF e enviar
+function nomeDoPdf(p) {
+  const cli = normal(p.destinatario.nome).toUpperCase().replace(/[^A-Z0-9 \-]/g, "").trim().slice(0, 40);
+  return `Proposta ${p.numero}${cli ? " - " + cli : ""}.pdf`;
+}
+async function gerarPdf(p) {
+  // Android (APK): o plugin PdfDocumento grava o PDF. iPhone: abre a impressão (Compartilhar › Salvar PDF).
+  const P = window.Capacitor && window.Capacitor.Plugins;
+  if (!NO_IPHONE && (!P || !P.PdfDocumento)) throw new Error("este APK não tem o gerador de PDF. Instale o APK novo.");
+  if (!P || !P.PdfDocumento) return null;
+  try {
+    return (await P.PdfDocumento.gerar({html: htmlDaProposta(p), nome: nomeDoPdf(p), limite_ms: 30000})).uri;
+  } catch (e) {
+    if (!/sem_janela/.test(String(e && e.message || e))) throw e;
+    await P.PdfDocumento.imprimir({html: htmlDaProposta(p), nome: nomeDoPdf(p).replace(/\.pdf$/, "")});
+    aviso("Este Android pede a tela de impressão: escolha \"Salvar como PDF\".");
+    return null;
+  }
+}
+async function compartilharPdf(uri, p) {
+  const P = window.Capacitor && window.Capacitor.Plugins;
+  if (!uri || !P || !P.Share) return;
+  try { await P.Share.share({title: `Proposta ${p.numero}`, files: [uri], dialogTitle: "Mandar a proposta"}); }
+  catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
+}
+function confirmarGerar() {
+  const p = propostaPronta(proximoNumero()), erro = conferirProposta(p);
+  if (erro) { perguntar("Falta uma coisa", erro, [{texto: "Voltar", classe: "principal"}]); return; }
+  const obra = pr.obra_codigo && prospeccoes.find(x => x.codigo === pr.obra_codigo);
+  perguntar(`Gerar a proposta ${p.numero}?`,
+    `${p.tipo === "concreto" ? "Concreto" : "Argamassa"} para ${p.destinatario.nome} · ${dinheiro(PropostaPDF.total(p))}\n` +
+    (obra ? `A obra "${obra.obra || obra.construtora}" fica com "Há proposta ativa" = Sim.` : "Sem obra: ela entra na sua Lista como 📞 Telefone/Indicação, com Falta visita.") +
+    (NO_IPHONE ? "\nNo iPhone abre a tela de imprimir: toque em Compartilhar (ou abra o PDF) para mandar no WhatsApp." : "\nDepois abre o compartilhar: escolha o WhatsApp do cliente."), [
+      {texto: "📄 Gerar PDF e enviar", classe: "principal", acao: () => gerarEEnviar()},
+      {texto: "Voltar"}]);
+}
+async function gerarEEnviar() {
+  const p = propostaPronta(proximoNumero());
+  let uri;
+  aviso("Gerando o PDF…");
+  try { uri = await gerarPdf(p); } catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); return; }
+  const agora = agoraTexto();
+  const obraCod = await obraDaProposta(p, agora);
+  const salva = Object.assign({codigo: codigo(), vendedor_codigo: cartao.vendedor.codigo, obra_codigo: obraCod, criado_em: agora, exportado_em: null}, p);
+  await guardarProposta(salva);
+  await carregarPropostas();
+  await recarregar();
+  montarPropostasDaFicha();
+  fecharProposta();
+  if (abaAtual === "propostas") montarPropostas();
+  if (uri) { try { await compartilharPdf(uri, salva); } catch (e) { aviso("Não deu para compartilhar. Use 📤 Enviar de novo.", true); } }
+  else if (NO_IPHONE) { verProposta(salva.codigo); setTimeout(imprimirPrevia, 600); }
+  aviso(`Proposta ${salva.numero} ✓ Vai para o gerente no próximo "Validar e exportar".`);
+}
+// A obra da proposta: marca "Há proposta ativa" = Sim; sem obra, cria uma por telefone.
+async function obraDaProposta(p, agora) {
+  const mud = {campo: "Proposta", antes: "", depois: `${p.numero} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${dinheiro(PropostaPDF.total(p))}`};
+  let o = pr.obra_codigo && locais.find(x => x.codigo === pr.obra_codigo);
+  if (o) {
+    const mudancas = [mud];
+    if (o.proposta_ativa !== true) mudancas.unshift({campo: "Proposta ativa", antes: textoDoValor("proposta_ativa", o.proposta_ativa), depois: "Sim"});
+    o.proposta_ativa = true; o.atualizado_em = agora; o.vendedor_em = agora;
+    o.historico = (o.historico || []).concat([{em: agora, mudancas}]);
+    if (o.situacao === "aprovado") o.situacao = "alterado";
+    await guardar(o);
+    if (ficha && ficha.codigo === o.codigo) {
+      Object.assign(ficha, {proposta_ativa: true, atualizado_em: agora, vendedor_em: agora, historico: o.historico, situacao: o.situacao});
+      montarFicha();
+    }
+    return o.codigo;
+  }
+  const lugar = casarLugar(p.obra.cidade, p.obra.bairro);
+  const contato = p.destinatario.ac || p.destinatario.telefone ? [{nome: p.destinatario.ac, cargo: "", telefone: p.destinatario.telefone}] : [];
+  o = {codigo: codigo(), vendedor_codigo: cartao.vendedor.codigo, criado_em: agora, atualizado_em: agora,
+    construtora: p.destinatario.nome, obra: p.obra.nome, etapa: null, tem_fornecedor: null, fornecedor_concreto: null, fornecedor_argamassa: null,
+    observacao: `Criada pela proposta ${p.numero}` + (p.obra.endereco ? ` · ${p.obra.endereco}` : ""), origem: "telefone",
+    latitude: null, longitude: null, precisao: null, gps_latitude: null, gps_longitude: null,
+    tipo_obra: null, volume_m3: null, contatos: contato, proposta_ativa: true, perdida: false, motivo_perda: null, motivo_perda_texto: null,
+    cidade: lugar ? lugar.cidade : null, bairro: lugar ? lugar.bairro : null, historico: [{em: agora, mudancas: [mud]}], situacao: "novo", visitada_em: null,
+    fechada: false, fechada_em: null, fechada_produto: null, fechada_volume_m3: null};
+  await guardar(o);
+  return o.codigo;
+}
+async function enviarDeNovo(cod) {
+  const p = propostas.find(x => x.codigo === cod);
+  if (!p) return;
+  if (NO_IPHONE) { verProposta(cod); setTimeout(imprimirPrevia, 600); return; }
+  aviso("Gerando o PDF…");
+  try { const uri = await gerarPdf(p); await compartilharPdf(uri, p); }
+  catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); }
+}
+
+// ═══════════════════════════════════════════════ Ficha da obra: propostas desta obra
+function montarPropostasDaFicha() {
+  const caixa = document.getElementById("f-propostas");
+  if (!caixa || !ficha) return;
+  const desta = propostas.filter(p => p.obra_codigo === ficha.codigo);
+  caixa.innerHTML = '<div class="rotulo">Propostas desta obra</div>' + desta.map(p =>
+    `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.total(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
+    `<button class="botao pequeno" onclick="verProposta('${p.codigo}')" aria-label="Ver a proposta ${esc(p.numero)}">👁️</button></div>`).join("") +
+    '<button class="botao principal" onclick="fazerPropostaDaObra()">📄 Fazer proposta</button>';
+}

@@ -192,6 +192,8 @@ textarea.campo { min-height: 96px; resize: vertical; }
 .pino-antigo { width: 14px; height: 14px; border-radius: 50%; background: #FFF; border: 3px solid #94A3B8; opacity: .8; }
 .excluir-tag { background: var(--vermelho-claro, #FDECEC); color: var(--vermelho-texto, #A52828); }
 #corrigir { z-index: 1700; }
+#proposta { z-index: 1650; }
+#previa { z-index: 1680; }
 .pop .dono { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #344A63; margin: 2px 0; }
 .dono-aviso { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #F1F5F9; font-size: 13px; color: #344A63; }
 .dono-aviso .bolinha { flex: none; }
@@ -235,3 +237,19 @@ details.grupo-paradas .itens { opacity: .85; }
 .item.voce-estava { background: #FEF9C3; border-color: #EAB308; transition: background .4s; }
 .dica-iphone { background: var(--azul-claro); border-radius: 12px; padding: 4px 14px; font-size: 14px; text-align: left; }
 .dica-iphone p { margin: 8px 0; }
+
+/* ═══ Proposta (01/12/2026) */
+.abas button { flex: 1 1 auto; white-space: nowrap; font-size: 14px; padding: 12px 3px; }
+@media (max-width: 380px) { .abas button { font-size: 12.5px; } }
+.rotulo-campo { display: block; font-size: 13px; color: var(--suave); margin: 4px 0 -2px; }
+.rotulo-campo.apagado { opacity: .45; }
+.chips.travado { opacity: .4; pointer-events: none; }
+.sub-cartao { border: 1px solid var(--borda); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.marca { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; margin-right: 14px; }
+.marca input { width: 20px; height: 20px; }
+.opcao-pag { border: 1.5px solid var(--borda); border-radius: 12px; background: #FFF; padding: 10px 6px; font-weight: 700;
+  font-size: 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.opcao-pag small { font-weight: 400; font-size: 12px; color: var(--suave); }
+.opcao-pag.on { border-color: var(--azul); background: var(--azul-claro); color: var(--azul); }
+.obra-escolhida { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--azul-claro);
+  border-radius: 12px; padding: 10px 12px; }
