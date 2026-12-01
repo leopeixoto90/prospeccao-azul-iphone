@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.12.0";
+const VERSAO_APP = "0.12.1";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1546,7 +1546,9 @@ function nomeDaCopia() {
 async function gerarCopia() {
   const c = Object.assign({}, cartao); delete c.mapa;
   const copia = {tipo: TIPO_COPIA, formato: 1, copia_id: codigo(), gerado_em: agoraTexto(), app: `Prospecção Azul ${VERSAO_APP}`,
-    vendedor: {codigo: cartao.vendedor.codigo, nome: cartao.vendedor.nome}, cartao: c, prospeccoes: locais};
+    vendedor: {codigo: cartao.vendedor.codigo, nome: cartao.vendedor.nome}, cartao: c, prospeccoes: locais,
+    // Propostas do celular: aparecem na aba Propostas do computador (e a numeração continua de lá).
+    propostas: propostas.filter(p => p.vendedor_codigo === cartao.vendedor.codigo)};
   try {
     await compartilhar(nomeDaCopia(), JSON.stringify(copia), `Prospecções de ${cartao.vendedor.nome} para o computador`, "Mandar para o computador");
   } catch (e) {
@@ -1639,11 +1641,27 @@ async function aplicarVolta(v) {
     const m = juntarObra(local, base, pc, it.enviada_em, conflitos);
     if (JSON.stringify(m) !== JSON.stringify(local)) { await guardar(m); r.atualizadas++; if (it.enviada_em) r.enviadas++; }
   }
+  // Propostas feitas (ou mandadas ao gerente) no computador.
+  const rp = {novas: 0, enviadas: 0}, repetidas = [];
+  for (const it of v.propostas || []) {
+    const pc = it.proposta;
+    if (!pc || !pc.codigo || (pc.vendedor_codigo && pc.vendedor_codigo !== cartao.vendedor.codigo)) continue;
+    const local = propostas.find(x => x.codigo === pc.codigo);
+    if (!local) {
+      const mesmo = propostas.find(x => x.numero === pc.numero);
+      if (mesmo) repetidas.push(pc.numero);
+      await guardarProposta(Object.assign({}, pc, {exportado_em: it.enviada_em || pc.exportado_em || null}));
+      rp.novas++;
+    } else if (it.enviada_em && !local.exportado_em) { local.exportado_em = it.enviada_em; await guardarProposta(local); rp.enviadas++; }
+  }
   copiaAberta = null;
   await gravarConfig("copia_aberta", null);
   await recarregar();
   mostrarApp();
   const linhas = [];
+  if (rp.novas) linhas.push(`📄 ${rp.novas} proposta${rp.novas === 1 ? "" : "s"} feita${rp.novas === 1 ? "" : "s"} no computador`);
+  if (rp.enviadas) linhas.push(`📤 ${rp.enviadas} proposta${rp.enviadas === 1 ? "" : "s"} já foi para o gerente pelo computador`);
+  if (repetidas.length) linhas.push(`⚠ Número repetido: ${repetidas.join(", ")} foi usado no celular e no computador. Avise o gerente; na próxima proposta o número segue do maior.`);
   if (r.novas) linhas.push(`➕ ${r.novas} obra${r.novas === 1 ? "" : "s"} nova${r.novas === 1 ? "" : "s"} do computador`);
   if (r.atualizadas) linhas.push(`✏️ ${r.atualizadas} atualizada${r.atualizadas === 1 ? "" : "s"}`);
   if (r.apagadas) linhas.push(`🗑 ${r.apagadas} apagada${r.apagadas === 1 ? "" : "s"}`);
@@ -1652,3 +1670,55 @@ async function aplicarVolta(v) {
   if (conflitos.length) linhas.push(`\nMudou nos dois lugares:\n• ${conflitos.join("\n• ")}`);
   perguntar("Computador → celular ✓", linhas.join("\n") || "Nada novo: o celular já estava igual.", [{texto: "Entendi", classe: "principal"}]);
 }
+
+// ═══════════════════════════════════════════════ Proposta: o que é só do celular (propostas.js usa o PH)
+const FONTES_ARIAL = "<style>"
+  + "@font-face{font-family:Arial;src:url(fontes/LiberationSans-Regular.ttf)}"
+  + "@font-face{font-family:Arial;font-weight:bold;src:url(fontes/LiberationSans-Bold.ttf)}"
+  + "@font-face{font-family:Arial;font-style:italic;src:url(fontes/LiberationSans-Italic.ttf)}"
+  + "@font-face{font-family:Arial;font-weight:bold;font-style:italic;src:url(fontes/LiberationSans-BoldItalic.ttf)}"
+  + "</style>";
+async function carregarPropostas() {
+  propostas = (await tx("propostas", "readonly", s => s.getAll())) || [];
+  propostas.sort((a, b) => (b.criado_em || "").localeCompare(a.criado_em || ""));
+}
+const guardarProposta = p => tx("propostas", "readwrite", s => s.put(p));
+function propostasPendentes() { return propostas.filter(p => !p.exportado_em && p.vendedor_codigo === cartao.vendedor.codigo); }
+const PH = {
+  logo: "proposta/logo.png", cabeca: FONTES_ARIAL, imprimePrevia: NO_IPHONE,
+  rotuloEnviar: NO_IPHONE ? "🖨️ PDF" : "📤 Enviar de novo",
+  textoEnviar: NO_IPHONE ? "No iPhone abre a tela de imprimir: toque em Compartilhar (ou abra o PDF) para mandar no WhatsApp." : "Depois abre o compartilhar: escolha o WhatsApp do cliente.",
+  novoCodigo: () => codigo(),
+  obras: () => prospeccoes,
+  podeNaFicha: () => !!(ficha && !deOutro(ficha)),
+  gravarProposta: guardarProposta,
+  async depois() { await recarregar(); },
+  async obraDaProposta(form, p, agora, mud) {
+    let o = form.obra_codigo && locais.find(x => x.codigo === form.obra_codigo);
+    if (o) { marcarPropostaNaObra(o, agora, mud); await guardar(o); return o.codigo; }
+    o = obraPorTelefone(p, agora, mud);
+    await guardar(o);
+    return o.codigo;
+  },
+  // Android (APK): o plugin PdfDocumento grava o PDF. iPhone: a tela de imprimir (Compartilhar › PDF).
+  async prepararPdf(p) {
+    const P = window.Capacitor && window.Capacitor.Plugins;
+    if (!NO_IPHONE && (!P || !P.PdfDocumento)) throw new Error("este APK não tem o gerador de PDF. Instale o APK novo.");
+    if (!P || !P.PdfDocumento) return null;
+    try {
+      return (await P.PdfDocumento.gerar({html: htmlDaProposta(p), nome: nomeDoPdf(p), limite_ms: 30000})).uri;
+    } catch (e) {
+      if (!/sem_janela/.test(String(e && e.message || e))) throw e;
+      await P.PdfDocumento.imprimir({html: htmlDaProposta(p), nome: nomeDoPdf(p).replace(/\.pdf$/, "")});
+      aviso("Este Android pede a tela de impressão: escolha \"Salvar como PDF\".");
+      return null;
+    }
+  },
+  async entregar(p, uri) {
+    const P = window.Capacitor && window.Capacitor.Plugins;
+    if (uri && P && P.Share) {
+      try { await P.Share.share({title: `Proposta ${p.numero}`, files: [uri], dialogTitle: "Mandar a proposta"}); }
+      catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
+    } else if (NO_IPHONE) { verProposta(p.codigo); setTimeout(imprimirPrevia, 600); }
+  },
+};
