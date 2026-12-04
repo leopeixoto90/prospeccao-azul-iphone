@@ -24,9 +24,10 @@
 <section class="boas-vindas" id="boas-vindas" hidden>
   <img class="logo grande" src="logo.png" alt="">
   <h1>Prospecção Azul</h1>
-  <p>Para começar, abra o seu <b>cartão do vendedor</b>. É o arquivo que o Leonardo mandou no WhatsApp, com o seu nome (ex.: <b>CAMILA.json</b>).</p>
-  <button class="botao principal largo" onclick="escolherCartao()">📂 Abrir meu cartão do vendedor</button>
-  <p class="dica">Só precisa fazer isso uma vez. No WhatsApp, toque no arquivo e salve no celular (Downloads) antes, se precisar.</p>
+  <p>Para começar, entre com o <b>login e a senha</b> que o Leonardo passou para você.</p>
+  <button class="botao principal largo" onclick="abrirLogin()">🔑 Entrar com login e senha</button>
+  <p class="dica">Ainda não tem login? Abra o seu <b>cartão do vendedor</b>, o arquivo com o seu nome (ex.: <b>CAMILA.json</b>) que veio no WhatsApp.</p>
+  <button class="botao largo" onclick="escolherCartao()">📂 Abrir meu cartão do vendedor</button>
   <div class="dica-iphone" id="dica-iphone" hidden>
     <p id="dica-instalar"><b>1º</b> Instale: toque em <b>Compartilhar</b> (o quadrado com a seta ⬆ embaixo) › <b>Adicionar à Tela de Início</b>. Depois abra o Prospecção Azul pelo ícone novo.</p>
     <p><b>No iPhone:</b> no WhatsApp, toque no arquivo › <b>Compartilhar</b> › <b>Salvar em Arquivos</b>. Depois, aqui, toque no botão azul e escolha o arquivo em <b>Arquivos</b>.</p>
@@ -41,7 +42,7 @@
       <span>Prospecção Azul<span class="quem" id="quem"></span></span>
     </div>
     <div class="linha">
-      <button class="selo" id="selo" onclick="mostrarAba('lista')">0 para exportar</button>
+      <button class="selo" id="selo" onclick="tocarSelo()">0 para exportar</button>
       <button class="menu" onclick="abrirMenu()" aria-label="Mais opções">⋮</button>
     </div>
   </header>
@@ -311,6 +312,23 @@
     <div id="e-lista" class="itens"></div>
   </div>
   <button class="salvar-fixo" id="e-botao" onclick="confirmarExportar()">EXPORTAR</button>
+</section>
+
+<!-- ENTRAR COM LOGIN E SENHA (o app sincroniza pela internet, 04/12/2026) -->
+<section class="tela-cheia" id="tela-login">
+  <div class="lista-topo"><span>🔑 Entrar</span><button class="botao pequeno" onclick="fecharTela('tela-login')">✕ Fechar</button></div>
+  <form class="form rolar" id="form-login" onsubmit="event.preventDefault(); entrarComLogin()">
+    <div class="cartao">
+      <p class="suave" id="login-texto">Com o login, o que você lança vai sozinho para o gerente pela internet, e as ⭐ e os recados dele chegam aqui. Sem internet, fica guardado e vai depois.</p>
+      <label class="rotulo" for="login-usuario">Login</label>
+      <input class="campo" id="login-usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <label class="rotulo" for="login-senha">Senha</label>
+      <input class="campo" id="login-senha" type="password" autocomplete="current-password" required>
+      <label class="manter"><input type="checkbox" id="login-manter" checked> Manter conectado</label>
+      <div class="erro-login" id="login-erro" hidden></div>
+      <button class="botao principal largo" id="login-botao" type="submit">Entrar</button>
+    </div>
+  </form>
 </section>
 
 <!-- Janela genérica (perguntas) -->

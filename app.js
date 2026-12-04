@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.12.2";
+const VERSAO_APP = "0.13.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -181,6 +181,10 @@ function abrirArquivo(texto) {
   }
   const erro = validarCartao(novo);
   if (erro) { perguntar("Não deu para abrir", erro, [{texto: "Entendi", classe: "principal"}]); return; }
+  usarCartao(novo);
+}
+// Cartão novo (do arquivo ou do login). Se é de outra pessoa e o celular tem obras, pergunta antes.
+function usarCartao(novo, opcoes) {
   if (cartao && cartao.vendedor.codigo !== novo.vendedor.codigo && prospeccoes.length) {
     // Trocar de vendedor com prospecções no celular: pergunta se apaga as do vendedor anterior
     // (mantidas, elas viram "obra de outro vendedor", só para ver).
@@ -190,12 +194,12 @@ function abrirArquivo(texto) {
       `O cartão novo é de ${novo.vendedor.nome}. Quer apagar do celular as prospecções de ${cartao.vendedor.nome}?` +
       (naoExportadas ? `\n⚠ ${naoExportadas} delas ainda não foram para o gerente.` : ""), [
         {texto: `Usar o cartão de ${novo.vendedor.nome} e apagar as de ${cartao.vendedor.nome}`, classe: "perigo",
-         acao: async () => { await apagarDoVendedor(cartao.vendedor.codigo); aplicarCartao(novo); }},
-        {texto: `Usar o cartão de ${novo.vendedor.nome} e manter as de ${cartao.vendedor.nome}`, acao: () => aplicarCartao(novo)},
-        {texto: "Cancelar"}]);
+         acao: async () => { await apagarDoVendedor(cartao.vendedor.codigo); aplicarCartao(novo, opcoes); }},
+        {texto: `Usar o cartão de ${novo.vendedor.nome} e manter as de ${cartao.vendedor.nome}`, acao: () => aplicarCartao(novo, opcoes)},
+        {texto: "Cancelar", acao: () => opcoes && opcoes.cancelou && opcoes.cancelou()}]);
     return;
   }
-  aplicarCartao(novo);
+  return aplicarCartao(novo, opcoes);
 }
 // Arquivo que outro app (WhatsApp, Arquivos…) mandou abrir no Prospecção Azul.
 // O lado Android (android_java/ArquivoRecebidoPlugin.java) guarda o arquivo até o app pedir.
@@ -208,7 +212,9 @@ async function receberArquivoDeFora() {
   if (r.erro) { perguntar("Não deu para abrir", "Não consegui ler o arquivo que veio do outro app. Tente pelo ⋮ › 📂 Abrir cartão, mapa ou arquivo do computador.", [{texto: "Entendi", classe: "principal"}]); return; }
   abrirArquivo(r.texto);
 }
-async function aplicarCartao(novo) {
+async function aplicarCartao(novo, opcoes) {
+  // opcoes.silencioso (sincronização pela internet): não redesenha a tela nem mostra a janela.
+  opcoes = opcoes || {};
   // Mapa do gerente: troca as aprovadas pelas do mapa, mas nunca mexe no que ainda não foi exportado (§2.5).
   const mapaNovo = novo.mapa && Array.isArray(novo.mapa.prospeccoes) ? novo.mapa : null;
   let resumo = null;
@@ -243,7 +249,9 @@ async function aplicarCartao(novo) {
   await gravarConfig("cartao", novo);
   cartao = novo;
   await recarregar();
+  if (opcoes.silencioso && !trocouVendedor) return resumo;
   mostrarApp();
+  if (opcoes.depois) { opcoes.depois(resumo, trocouVendedor); return resumo; }
   if (resumo && !trocouVendedor) {
     perguntar("Mapa novo do gerente ✓",
       `${resumo.obras} obra${resumo.obras === 1 ? "" : "s"} no seu mapa.` +
@@ -278,10 +286,12 @@ function limparSobras() {
 }
 function abrirMenu() {
   const v = cartao.vendedor, sobras = sobrasCartaoAntigo().length;
-  perguntar("Prospecção Azul", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\nCartão de ${fmtData((cartao.gerado_em || "").replace("T", " "))}\nApp versão ${VERSAO_APP}`, [
-    {texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: "principal", acao: escolherCartao},
+  perguntar("Prospecção Azul", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\n${textoDoLogin()}App versão ${VERSAO_APP}`, [
+    ...(conectado() ? [{texto: "🔄 Sincronizar agora", classe: "principal", acao: () => sincronizar(true)}] : []),
+    {texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: conectado() ? "" : "principal", acao: escolherCartao},
     {texto: "💻 Gerar arquivo para o computador", acao: gerarCopia},
     ...(sobras ? [{texto: `🧹 Apagar obras do cartão antigo (${sobras})`, acao: limparSobras}] : []),
+    ...botoesDoLogin(),
     {texto: "Fechar"}],
     `<div class="linha"><span class="bolinha" style="background:#FFF;--anel:${esc(corVendedor())}"></span><span class="suave">Sua cor no mapa do gerente</span></div>`);
 }
@@ -309,6 +319,7 @@ function mostrarAba(nome) {
 function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
   const selo = document.getElementById("selo");
+  if (nuvem) { seloDaNuvem(selo, pend.length + props); return; }
   selo.textContent = pend.length || props ? `${pend.length + props} para exportar` : "tudo exportado ✓";
   const dias = param("exportar_aviso_dias");
   const velha = pend.some(p => (Date.now() - new Date(p.atualizado_em.replace(" ", "T")).getTime()) / 86400000 >= dias);
@@ -323,6 +334,9 @@ async function recarregar() {
   if (mapa) desenharMapa(false);
   if (abaAtual === "lista") montarLista();
   if (abaAtual === "propostas") montarPropostas();
+  // Com login: o que mudou vai sozinho para o gerente alguns segundos depois.
+  if (conectado() && !sincronizando && (pacote().length || propostasPendentes().length))
+    agendarSincronizar(nuvem.erro ? 60000 : 4000);   // sem internet: tenta de novo a cada minuto
 }
 
 // ═══════════════════════════════════════════════ GPS ao vivo (±30 m para ficar verde)
@@ -1358,9 +1372,12 @@ async function exportar(itens) {
   }
   await marcar();
 }
-async function marcarExportados(itens, props) {
+async function marcarExportados(itens, props, opcoes) {
   // Exportada = APROVADA pelo vendedor: some a marca de nova (§2.5, passo 4).
-  const agora = agoraTexto();
+  // Pela internet (opcoes.quando) vale a hora do envio: o servidor já recebeu, então
+  // o mapa que volta junto já tem estas obras (envios_ate = esta hora).
+  opcoes = opcoes || {};
+  const agora = opcoes.quando || agoraTexto();
   for (const p of itens) {
     const atual = locais.find(x => x.codigo === p.codigo);
     // Se mexeu nela durante o compartilhar, continua pendente para o próximo envio.
@@ -1368,12 +1385,15 @@ async function marcarExportados(itens, props) {
   }
   for (const p of props || []) { p.exportado_em = agora; await guardarProposta(p); }
   await gravarConfig("ultima_exportacao", agora);
+  if (opcoes.quieto) return;
   await recarregar();
   fecharTela("exportar");
   aviso(itens.length ? `${itens.length} prospecção(ões) exportada(s) ✓` : `${(props || []).length} proposta(s) exportada(s) ✓`);
 }
 function verificarAvisos() {
   // Lembra de exportar quando há prospecção há X dias ou mais sem exportar (parâmetro, padrão 7).
+  // Com login, o app manda sozinho: não precisa lembrar.
+  if (conectado()) return;
   const dias = param("exportar_aviso_dias"), itens = pacote();
   const velhas = itens.filter(p => (Date.now() - new Date(p.atualizado_em.replace(" ", "T")).getTime()) / 86400000 >= dias);
   if (!velhas.length) return;
@@ -1381,6 +1401,185 @@ function verificarAvisos() {
     {texto: "📤 Validar e exportar", classe: "principal", acao: () => { mostrarAba("lista"); abrirExportar(); }},
     {texto: "Depois"}]);
 }
+
+// ═══════════════════════════════════════════════ Login e sincronização pela internet (04/12/2026)
+// Com login de Vendas, o app manda sozinho para o gerente o que seria o "Validar e exportar"
+// (mesmo conteúdo do arquivo de envio, mesma triagem) e recebe o cartão com o mapa novo
+// (⭐ e recados). Sem internet, tudo fica guardado e vai na próxima vez. Os arquivos continuam valendo.
+const SERVIDOR_PADRAO = "https://prospeccao-azul-bgasfpf3ecg8babx.westus3-01.azurewebsites.net";
+const SINCRONIZAR_A_CADA = 15 * 60 * 1000;   // com o app aberto, para as ⭐ do gerente chegarem
+let nuvem = null;   // {servidor, token, login, nome, manter, ultima, erro}
+let sincronizando = false, tempoSincronizar = null;
+function conectado() { return !!(nuvem && nuvem.token); }
+function servidor() { return (nuvem && nuvem.servidor) || SERVIDOR_PADRAO; }
+const gravarNuvem = () => gravarConfig("nuvem", nuvem);
+
+async function chamarServidor(caminho, corpo, token) {
+  // O banco do servidor dorme quando ninguém usa: a primeira chamada pode levar quase um minuto.
+  const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), 100000);
+  let r;
+  try {
+    r = await fetch(`${servidor()}/api/app/${caminho}`, {
+      method: "POST", signal: ctrl.signal,
+      headers: Object.assign({"Content-Type": "application/json"}, token ? {Authorization: `Bearer ${token}`} : {}),
+      body: JSON.stringify(corpo || {})});
+  } catch (e) {
+    const x = new Error("Sem internet (ou o servidor não respondeu)."); x.semRede = true; throw x;
+  } finally { clearTimeout(limite); }
+  let d = null;
+  try { d = await r.json(); } catch (e) { /* sem JSON */ }
+  if (!r.ok || !d || !d.ok) {
+    const x = new Error((d && d.erro) || `O servidor deu erro (${r.status}). Tente de novo daqui a pouco.`);
+    x.status = r.status; x.motivo = d && d.motivo; throw x;
+  }
+  return d;
+}
+
+function nomeDoAparelho() {
+  const ua = navigator.userAgent;
+  const m = ua.match(/Android [\d.]+; ([^;)]+)/);
+  return (/iPhone|iPad/.test(ua) ? "iPhone" : m ? `Android ${m[1].trim()}` : "Navegador") + ` · app ${VERSAO_APP}`;
+}
+function abrirLogin(texto) {
+  document.getElementById("login-erro").hidden = true;
+  if (texto) document.getElementById("login-texto").textContent = texto;
+  if (nuvem && nuvem.login) document.getElementById("login-usuario").value = nuvem.login;
+  document.getElementById("login-senha").value = "";
+  document.getElementById("tela-login").classList.add("ver");
+  setTimeout(() => document.getElementById(nuvem && nuvem.login ? "login-senha" : "login-usuario").focus(), 100);
+}
+async function entrarComLogin() {
+  const login = document.getElementById("login-usuario").value.trim(), senha = document.getElementById("login-senha").value;
+  const manter = document.getElementById("login-manter").checked;
+  const erro = document.getElementById("login-erro"), botao = document.getElementById("login-botao");
+  if (!login || !senha) return;
+  erro.hidden = true; botao.disabled = true; botao.textContent = "Entrando… (pode levar até 1 minuto)";
+  let d;
+  try { d = await chamarServidor("entrar", {login, senha, manter, aparelho: nomeDoAparelho()}); }
+  catch (e) { erro.textContent = e.message; erro.hidden = false; return; }
+  finally { botao.disabled = false; botao.textContent = "Entrar"; }
+  const novo = d.cartao, validacao = validarCartao(novo);
+  if (validacao) { erro.textContent = validacao; erro.hidden = false; return; }
+  nuvem = {servidor: servidor(), token: d.token, login, nome: d.usuario.nome, manter: d.manter, ultima: null, erro: null};
+  await gravarNuvem();
+  fecharTela("tela-login");
+  const mesmo = cartao && cartao.vendedor.codigo === novo.vendedor.codigo;
+  if (mesmo) {
+    // Mesmo vendedor: o que estava esperando no celular já vai agora.
+    await sincronizar(true);
+    return;
+  }
+  usarCartao(novo, {
+    depois: () => {
+      nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo();
+      perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! O que você lançar vai sozinho para o gerente pela internet.\n` +
+        "Sem internet, fica guardado no celular e vai quando a internet voltar.", [{texto: "Começar", classe: "principal"}]);
+      if (pacote().length || propostasPendentes().length) agendarSincronizar(1000);
+    },
+    cancelou: async () => { nuvem = null; await gravarNuvem(); atualizarSelo(); },
+  });
+}
+function agendarSincronizar(ms) {
+  clearTimeout(tempoSincronizar);
+  tempoSincronizar = setTimeout(() => sincronizar(false), ms);
+}
+async function sincronizar(manual) {
+  if (!conectado() || !cartao) return;
+  if (sincronizando) { if (manual) aviso("Já está sincronizando…"); return; }
+  clearTimeout(tempoSincronizar);
+  sincronizando = true; atualizarSelo();
+  let msg = null;
+  try {
+    const itens = pacote(), props = propostasPendentes();
+    const envio = itens.length || props.length ? arquivoDeEnvio(itens) : null;
+    const d = await chamarServidor("sincronizar", {envio, app: VERSAO_APP}, nuvem.token);
+    if (envio) await marcarExportados(itens, envio.propostas, {quando: envio.gerado_em, quieto: true});
+    const novo = d.cartao;
+    if (validarCartao(novo) || novo.vendedor.codigo !== cartao.vendedor.codigo) {
+      // O login é de outro vendedor (o administrador mudou): pergunta como na troca de cartão.
+      sincronizando = false;
+      usarCartao(novo, {depois: () => { nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo(); }});
+      return;
+    }
+    const antes = new Map(locais.map(p => [p.codigo, p.recado_id || null]));
+    await aplicarCartao(novo, {silencioso: true});
+    nuvem.ultima = agoraTexto(); nuvem.erro = null;
+    await gravarNuvem();
+    const recadosNovos = (novo.mapa.prospeccoes || []).filter(p => p.prioridade && p.recado_id &&
+      p.vendedor_codigo === cartao.vendedor.codigo && antes.get(p.codigo) !== p.recado_id).length;
+    if (recadosNovos) {
+      msg = () => perguntar("⭐ Recado novo do gerente", `${recadosNovos} obra${recadosNovos === 1 ? "" : "s"} com recado do gerente: estão no topo da Lista. Abra a obra e toque em “✓ Feito” quando resolver.`, [
+        {texto: "⭐ Ver os recados", classe: "principal", acao: () => mostrarAba("lista")}, {texto: "Depois"}]);
+    } else if (manual) {
+      const n = envio ? itens.length : 0, np = envio ? envio.propostas.length : 0;
+      msg = () => aviso(envio ? `${n ? `${n} prospecç${n === 1 ? "ão" : "ões"}` : ""}${n && np ? " e " : ""}${np ? `${np} proposta${np === 1 ? "" : "s"}` : ""} no gerente ✓`
+        : "Tudo em dia com o gerente ✓");
+    }
+  } catch (e) {
+    if (nuvem) nuvem.erro = e.message;
+    if (e.status === 401) {
+      nuvem.token = null;
+      await gravarNuvem();
+      msg = () => perguntar("Entre de novo", `${e.message}\nO que você lançou continua guardado no celular e vai quando você entrar.`, [
+        {texto: "🔑 Entrar", classe: "principal", acao: () => abrirLogin()}, {texto: "Depois"}]);
+    } else {
+      await gravarNuvem();
+      if (manual) msg = () => perguntar("Não deu para sincronizar", `${e.message}\nO que você lançou fica guardado no celular e vai na próxima vez.`, [{texto: "Entendi", classe: "principal"}]);
+    }
+  } finally {
+    sincronizando = false;
+    await recarregar();
+  }
+  if (msg) msg();
+}
+function seloDaNuvem(selo, pendentes) {
+  if (sincronizando) { selo.textContent = "🔄 enviando…"; selo.className = "selo nuvem"; return; }
+  if (!conectado()) { selo.textContent = "🔑 entrar de novo"; selo.className = "selo vermelho"; return; }
+  if (pendentes) {
+    selo.textContent = nuvem.erro ? `⏳ ${pendentes} esperando internet` : `⏳ ${pendentes} para enviar`;
+    selo.className = "selo amarelo";
+    return;
+  }
+  selo.textContent = nuvem.ultima ? `☁ em dia ${nuvem.ultima.slice(11, 16)}` : "☁ sincronizar";
+  selo.className = "selo";
+}
+function tocarSelo() {
+  if (!nuvem) { mostrarAba("lista"); return; }
+  if (!conectado()) { abrirLogin(); return; }
+  sincronizar(true);
+}
+function textoDoLogin() {
+  if (!nuvem) return `Cartão de ${fmtData((cartao.gerado_em || "").replace("T", " "))}\n`;
+  if (!conectado()) return `🔑 Login ${nuvem.login}: precisa entrar de novo\n`;
+  return `☁ Conectado como ${nuvem.login}${nuvem.manter ? "" : " (sem manter conectado)"}\n` +
+    `Última sincronização: ${nuvem.ultima ? fmtData(nuvem.ultima) : "ainda não"}\n` +
+    (nuvem.erro ? `⚠ ${nuvem.erro}\n` : "");
+}
+function botoesDoLogin() {
+  if (!nuvem) return [{texto: "🔑 Entrar com login e senha", acao: () => abrirLogin()}];
+  if (!conectado()) return [{texto: "🔑 Entrar de novo", classe: "principal", acao: () => abrirLogin()}];
+  return [{texto: "🚪 Sair do login", acao: sairDoLogin}];
+}
+function sairDoLogin() {
+  const pend = pacote().length + propostasPendentes().length;
+  perguntar("Sair do login?", "O app para de mandar sozinho para o gerente. As obras continuam no celular." +
+    (pend ? `\n⚠ ${pend} ainda não foram para o gerente: com internet, sincronize antes de sair.` : ""), [
+      {texto: "🚪 Sair", classe: "perigo", acao: async () => {
+        const token = nuvem && nuvem.token;
+        nuvem = null; await gravarNuvem(); atualizarSelo();
+        if (token) chamarServidor("sair", {}, token).catch(() => {});
+        aviso("Você saiu do login.");
+      }},
+      {texto: "Cancelar"}]);
+}
+// Sincroniza ao voltar para o app, quando a internet volta e de tempos em tempos com o app aberto.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !conectado() || !cartao) return;
+  const ha = nuvem.ultima ? Date.now() - new Date(nuvem.ultima.replace(" ", "T")).getTime() : Infinity;
+  if (ha > 2 * 60 * 1000 || pacote().length || propostasPendentes().length) agendarSincronizar(500);
+});
+window.addEventListener("online", () => { if (conectado() && cartao) agendarSincronizar(2000); });
+setInterval(() => { if (document.visibilityState === "visible" && conectado() && cartao) sincronizar(false); }, SINCRONIZAR_A_CADA);
 
 // ═══════════════════════════════════════════════ Início
 // iPhone (PWA): guarda o app para abrir sem internet e pede para o iOS não apagar os dados.
@@ -1393,6 +1592,7 @@ if (NO_IPHONE && "serviceWorker" in navigator && location.protocol === "https:")
   try { db = await abrirBanco(); } catch (e) { aviso("Não consegui abrir os dados do celular.", true); return; }
   cartao = (await lerConfig("cartao")) || null;
   copiaAberta = (await lerConfig("copia_aberta")) || null;
+  nuvem = (await lerConfig("nuvem")) || null;
   const P = window.Capacitor && window.Capacitor.Plugins;
   try { if (P && P.ArquivoRecebido) P.ArquivoRecebido.addListener("arquivo", receberArquivoDeFora); } catch (e) { /* sem o aviso, vale o da abertura */ }
   if (!cartao) {
@@ -1407,6 +1607,7 @@ if (NO_IPHONE && "serviceWorker" in navigator && location.protocol === "https:")
   await recarregar();
   mostrarApp();
   receberArquivoDeFora();
+  if (conectado()) sincronizar(false);
 })();
 
 // ═══════════════════════════════════════════════ Perdida para (um concorrente para cada segmento)

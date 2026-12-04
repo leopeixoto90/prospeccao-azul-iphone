@@ -253,3 +253,9 @@ details.grupo-paradas .itens { opacity: .85; }
 .opcao-pag.on { border-color: var(--azul); background: var(--azul-claro); color: var(--azul); }
 .obra-escolhida { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--azul-claro);
   border-radius: 12px; padding: 10px 12px; }
+
+/* Login e sincronização pela internet (04/12/2026) */
+.manter { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 4px 0; cursor: pointer; }
+.manter input { width: 22px; height: 22px; accent-color: var(--azul); }
+.erro-login { background: var(--vermelho-claro); color: var(--vermelho-texto); border-radius: 10px; padding: 10px 12px; font-size: 14px; white-space: pre-line; }
+.selo.nuvem { background: #E0ECF7; color: var(--azul); }
