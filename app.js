@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.14.0";
+const VERSAO_APP = "0.14.1";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1607,6 +1607,9 @@ if (NO_IPHONE && "serviceWorker" in navigator && location.protocol === "https:")
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 }
 (async function () {
+  // Espera a página inteira (os outros scripts, como propostas.js) antes de começar: pela internet
+  // a página chega aos pedaços e o banco do navegador podia responder antes deles existirem.
+  if (document.readyState === "loading") await new Promise(ok => document.addEventListener("DOMContentLoaded", ok));
   try { db = await abrirBanco(); } catch (e) { aviso("Não consegui abrir os dados do celular.", true); return; }
   cartao = (await lerConfig("cartao")) || null;
   copiaAberta = (await lerConfig("copia_aberta")) || null;
