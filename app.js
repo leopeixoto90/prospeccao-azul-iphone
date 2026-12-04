@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.13.0";
+const VERSAO_APP = "0.14.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -289,7 +289,8 @@ function abrirMenu() {
   perguntar("Prospecção Azul", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\n${textoDoLogin()}App versão ${VERSAO_APP}`, [
     ...(conectado() ? [{texto: "🔄 Sincronizar agora", classe: "principal", acao: () => sincronizar(true)}] : []),
     {texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: conectado() ? "" : "principal", acao: escolherCartao},
-    {texto: "💻 Gerar arquivo para o computador", acao: gerarCopia},
+    // Com login, o computador é o próprio site (entra com o mesmo login): não precisa de arquivo.
+    ...(conectado() ? [] : [{texto: "💻 Gerar arquivo para o computador", acao: gerarCopia}]),
     ...(sobras ? [{texto: `🧹 Apagar obras do cartão antigo (${sobras})`, acao: limparSobras}] : []),
     ...botoesDoLogin(),
     {texto: "Fechar"}],
@@ -319,6 +320,7 @@ function mostrarAba(nome) {
 function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
   const selo = document.getElementById("selo");
+  if (!nuvem) { const copia = document.getElementById("btn-copia"); if (copia) copia.hidden = false; }
   if (nuvem) { seloDaNuvem(selo, pend.length + props); return; }
   selo.textContent = pend.length || props ? `${pend.length + props} para exportar` : "tudo exportado ✓";
   const dias = param("exportar_aviso_dias");
@@ -1470,7 +1472,8 @@ async function entrarComLogin() {
     return;
   }
   usarCartao(novo, {
-    depois: () => {
+    depois: async () => {
+      await juntarPropostas(d.propostas); await recarregar();
       nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo();
       perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! O que você lançar vai sozinho para o gerente pela internet.\n` +
         "Sem internet, fica guardado no celular e vai quando a internet voltar.", [{texto: "Começar", classe: "principal"}]);
@@ -1478,6 +1481,18 @@ async function entrarComLogin() {
     },
     cancelou: async () => { nuvem = null; await gravarNuvem(); atualizarSelo(); },
   });
+}
+// Propostas que o gerente já tem (feitas aqui ou na versão do computador no site): as que faltam
+// aqui entram, para a lista e a numeração ficarem iguais nos dois lugares.
+async function juntarPropostas(lista) {
+  let n = 0;
+  for (const p of lista || []) {
+    if (!p || !p.codigo || propostas.some(x => x.codigo === p.codigo)) continue;
+    await guardarProposta(Object.assign({}, p, {exportado_em: p.exportado_em || agoraTexto()}));
+    n++;
+  }
+  if (n) await carregarPropostas();
+  return n;
 }
 function agendarSincronizar(ms) {
   clearTimeout(tempoSincronizar);
@@ -1502,6 +1517,7 @@ async function sincronizar(manual) {
       return;
     }
     const antes = new Map(locais.map(p => [p.codigo, p.recado_id || null]));
+    await juntarPropostas(d.propostas);
     await aplicarCartao(novo, {silencioso: true});
     nuvem.ultima = agoraTexto(); nuvem.erro = null;
     await gravarNuvem();
@@ -1533,6 +1549,8 @@ async function sincronizar(manual) {
   if (msg) msg();
 }
 function seloDaNuvem(selo, pendentes) {
+  const copia = document.getElementById("btn-copia");
+  if (copia) copia.hidden = conectado();
   if (sincronizando) { selo.textContent = "🔄 enviando…"; selo.className = "selo nuvem"; return; }
   if (!conectado()) { selo.textContent = "🔑 entrar de novo"; selo.className = "selo vermelho"; return; }
   if (pendentes) {
