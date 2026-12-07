@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.14.1";
+const VERSAO_APP = "0.15.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -249,7 +249,11 @@ async function aplicarCartao(novo, opcoes) {
   await gravarConfig("cartao", novo);
   cartao = novo;
   await recarregar();
-  if (opcoes.silencioso && !trocouVendedor) return resumo;
+  if (opcoes.silencioso && !trocouVendedor) {
+    // O login virou (ou deixou de ser) de Gestão: troca o jeito do app.
+    if (modoGerente !== !!novo.gerencia) { abaAtual = novo.gerencia ? "painel" : "prospeccao"; mostrarApp(); }
+    return resumo;
+  }
   mostrarApp();
   if (opcoes.depois) { opcoes.depois(resumo, trocouVendedor); return resumo; }
   if (resumo && !trocouVendedor) {
@@ -302,7 +306,8 @@ let abaAtual = "prospeccao";
 function mostrarApp() {
   document.getElementById("boas-vindas").hidden = true;
   document.getElementById("app").hidden = false;
-  document.getElementById("quem").textContent = cartao.vendedor.nome;
+  aplicarModoGerente();
+  document.getElementById("quem").textContent = cartao.vendedor.nome + (modoGerente ? " · Gerência" : "");
   montarProspeccao();
   if (mapa) desenharMapa(true);
   mostrarAba(abaAtual);
@@ -316,6 +321,8 @@ function mostrarAba(nome) {
   if (nome === "mapa") prepararMapa();
   if (nome === "lista") montarLista();
   if (nome === "propostas") montarPropostas();
+  if (nome === "painel") montarPainel();
+  if (nome === "glista") montarListaGerente();
 }
 function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
@@ -336,6 +343,9 @@ async function recarregar() {
   if (mapa) desenharMapa(false);
   if (abaAtual === "lista") montarLista();
   if (abaAtual === "propostas") montarPropostas();
+  if (abaAtual === "painel") montarPainel();
+  if (abaAtual === "glista") montarListaGerente();
+  if (modoGerente && gAberta) montarFichaGerente();
   // Com login: o que mudou vai sozinho para o gerente alguns segundos depois.
   if (conectado() && !sincronizando && (pacote().length || propostasPendentes().length))
     agendarSincronizar(nuvem.erro ? 60000 : 4000);   // sem internet: tenta de novo a cada minuto
@@ -624,7 +634,7 @@ function icone(p) {
   if (faltaVisita(p)) return L.divIcon({html: '<span class="pino-tracejado"></span>', className: "pino", iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -9]});
   const html = `<span class="bolinha${pendente(p) ? " nova" : ""}" style="background:${esc(corEtapa(p.etapa))};--anel:${esc(corVendedor(p))}"></span>`;
   const exclama = parada(p) ? '<span class="exclama-pino">!</span>' : "";
-  if (recadoPendente(p)) return L.divIcon({html: `<span class="estrela-pino">★</span>${html}${exclama}`, className: "pino prioridade", iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -14]});
+  if (recadoPendente(p) || (modoGerente && deOutro(p) && gEsperando(p))) return L.divIcon({html: `<span class="estrela-pino">★</span>${html}${exclama}`, className: "pino prioridade", iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -14]});
   return L.divIcon({html: html + exclama, className: "pino" + (exclama ? " parada" : ""), iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -9]});
 }
 function distanciaTexto(lat, lng) { return meuPonto ? `<div class="suave">📏 a ${fmtDist(distancia(meuPonto.lat, meuPonto.lng, lat, lng))} de você</div>` : ""; }
@@ -639,6 +649,7 @@ function popup(p) {
   if (recadoPendente(p)) h += `<div class="recado">Recado do gerente${p.prioridade_recado ? ": " + esc(p.prioridade_recado) : ""}</div>`;
   if (faltaVisita(p)) h += '<div class="recado" style="background:#FFEDD5;color:#C2410C">📞 Pendente de visita · criada pelo computador</div>';
   if (parada(p)) h += `<div class="recado parada">${textoParada(p)}${parada(p) === "some" ? " · 💤 parada" : ""}</div>`;
+  if (modoGerente) h += gPopupExtra(p);
   if (deOutro(p)) h += `<div class="dono"><span class="bolinha" style="background:#FFF;--anel:${esc(corVendedor(p))}"></span>Obra de ${esc(nomeDono(p))}</div>`;
   if (p.obra && p.construtora) h += `<div>${esc(p.construtora)}</div>`;
   h += `<div>${esc(p.etapa || "sem etapa")}${p.perdida ? " · <b style=\"color:#A52828\">Perdida</b>" : ""}${p.fechada ? " · <b style=\"color:#1D4ED8\">♥ Fechada</b>" : ""}</div>`;
@@ -654,7 +665,8 @@ function popup(p) {
 function passa(p) {
   if (p.perdida && !verPerdidas) return false;
   if (parada(p) === "some" && !verParadas) return false;
-  if (!verOutros && deOutro(p)) return false;
+  if (!verOutros && deOutro(p) && !modoGerente) return false;
+  if (modoGerente && !gPassaMapa(p)) return false;
   return !filtroEtapas.size || filtroEtapas.has(p.etapa);
 }
 function montarFiltros() {
@@ -662,11 +674,11 @@ function montarFiltros() {
     .concat(etapas().map((e, i) => `<span class="chip${filtroEtapas.has(e.nome) ? " on" : ""}" onclick="filtrarEtapa(${i})">` +
       `<span class="bola" style="background:${esc(e.cor)}"></span>${esc(e.nome)}</span>`))
     .concat([`<span class="chip${verPerdidas ? " on" : ""}" onclick="verPerdidas=!verPerdidas; desenharMapa(false)">✕ Perdidas</span>`])
-    .concat(prospeccoes.some(deOutro) ? [`<span class="chip${verOutros ? " on" : ""}" onclick="verOutros=!verOutros; desenharMapa(false)">👥 Dos outros</span>`] : [])
+    .concat(prospeccoes.some(deOutro) && !modoGerente ? [`<span class="chip${verOutros ? " on" : ""}" onclick="verOutros=!verOutros; desenharMapa(false)">👥 Dos outros</span>`] : [])
     .concat(prospeccoes.some(p => parada(p) === "some") ? [`<span class="chip${verParadas ? " on" : ""}" onclick="verParadas=!verParadas; desenharMapa(false)">💤 Paradas (${prospeccoes.filter(p => parada(p) === "some").length})</span>`] : [])
     .concat(filiais().length ? [`<span class="chip${verFiliais ? " on" : ""}" onclick="ligarFiliais('filiais')"><span class="filial-a mini">A</span>Filiais</span>`,
       `<span class="chip${verAlcance ? " on" : ""}" onclick="ligarFiliais('alcance')">◌ Alcance ${param("filial_alcance_km")} km</span>`] : []);
-  document.getElementById("filtros").innerHTML = chips.join("");
+  document.getElementById("filtros").innerHTML = (modoGerente ? gChipsMapa() + '<span class="g-sep"></span>' : "") + chips.join("");
 }
 function filtrarEtapa(i) {
   if (i === null) filtroEtapas.clear();
@@ -702,7 +714,9 @@ function desenharMapa(reenquadrar) {
   document.getElementById("mapa-vazio").hidden = comGPS.length > 0;
   const semGPS = prospeccoes.length - comGPS.length;
   const outras = prospeccoes.filter(deOutro).length;
-  document.getElementById("contagem").textContent = `${marcadores.length} no mapa · ${prospeccoes.length - outras} ${prospeccoes.length - outras === 1 ? "prospecção sua" : "prospecções suas"}` +
+  if (modoGerente) document.getElementById("contagem").textContent = `${marcadores.length} no mapa · ${prospeccoes.length} obras de todos` +
+    (semGPS ? ` · ${semGPS} sem local (só na Lista)` : "") + " · ★ = recado esperando";
+  else document.getElementById("contagem").textContent = `${marcadores.length} no mapa · ${prospeccoes.length - outras} ${prospeccoes.length - outras === 1 ? "prospecção sua" : "prospecções suas"}` +
     (outras ? ` · ${outras} dos outros` : "") +
     (semGPS ? ` · ${semGPS} sem local (só na Lista)` : "") +
     (!verParadas && prospeccoes.some(p => parada(p) === "some") ? ` · ${prospeccoes.filter(p => p.latitude != null && parada(p) === "some").length} 💤 paradas fora do mapa` : "");
@@ -1026,7 +1040,7 @@ function verDeOutro(p) {
 function abrirFicha(cod) {
   const p = prospeccoes.find(x => x.codigo === cod);
   if (!p) return;
-  if (deOutro(p)) { if (mapa) mapa.closePopup(); fecharListaProx(); verDeOutro(p); return; }
+  if (deOutro(p)) { if (mapa) mapa.closePopup(); fecharListaProx(); if (modoGerente) abrirFichaGerente(p); else verDeOutro(p); return; }
   if (mapa) mapa.closePopup();
   fecharListaProx();
   lugarDaLista = {cod, topo: document.getElementById("vista-lista").scrollTop};
@@ -1463,6 +1477,7 @@ async function entrarComLogin() {
   const novo = d.cartao, validacao = validarCartao(novo);
   if (validacao) { erro.textContent = validacao; erro.hidden = false; return; }
   nuvem = {servidor: servidor(), token: d.token, login, nome: d.usuario.nome, manter: d.manter, ultima: null, erro: null};
+  if (novo.gerencia) abaAtual = "painel";
   await gravarNuvem();
   fecharTela("tela-login");
   const mesmo = cartao && cartao.vendedor.codigo === novo.vendedor.codigo;
@@ -1475,7 +1490,9 @@ async function entrarComLogin() {
     depois: async () => {
       await juntarPropostas(d.propostas); await recarregar();
       nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo();
-      perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! O que você lançar vai sozinho para o gerente pela internet.\n` +
+      if (novo.gerencia) perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! Este é o modo gerente: no 📊 Painel e na 📋 Lista você acompanha as obras de todos os vendedores, ` +
+        "na hora em que eles lançam, e manda ★ recado pela ficha da obra.\nNo ➕ Lançar você lança as suas obras, igual aos vendedores.", [{texto: "Começar", classe: "principal"}]);
+      else perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! O que você lançar vai sozinho para o gerente pela internet.\n` +
         "Sem internet, fica guardado no celular e vai quando a internet voltar.", [{texto: "Começar", classe: "principal"}]);
       if (pacote().length || propostasPendentes().length) agendarSincronizar(1000);
     },
@@ -1598,6 +1615,8 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", () => { if (conectado() && cartao) agendarSincronizar(2000); });
 setInterval(() => { if (document.visibilityState === "visible" && conectado() && cartao) sincronizar(false); }, SINCRONIZAR_A_CADA);
+// Modo gerente: a cada 3 minutos com o app aberto, para ver o que os vendedores lançam.
+setInterval(() => { if (modoGerente && document.visibilityState === "visible" && conectado() && cartao && !sincronizando) sincronizar(false); }, 3 * 60 * 1000);
 
 // ═══════════════════════════════════════════════ Início
 // iPhone (PWA): guarda o app para abrir sem internet e pede para o iOS não apagar os dados.

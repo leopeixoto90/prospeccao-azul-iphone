@@ -259,3 +259,47 @@ details.grupo-paradas .itens { opacity: .85; }
 .manter input { width: 22px; height: 22px; accent-color: var(--azul); }
 .erro-login { background: var(--vermelho-claro); color: var(--vermelho-texto); border-radius: 10px; padding: 10px 12px; font-size: 14px; white-space: pre-line; }
 .selo.nuvem { background: #E0ECF7; color: var(--azul); }
+
+/* ═══════════ Modo gerente (07/12/2026): login de Gestão. Abas Painel · Lista · Mapa · Lançar */
+body:not(.gerente) .so-gerente { display: none !important; }
+body.gerente .abas button[data-aba="lista"], body.gerente .abas button[data-aba="propostas"] { display: none; }
+body.gerente .abas button[data-aba="painel"] { order: 1; }
+body.gerente .abas button[data-aba="glista"] { order: 2; }
+body.gerente .abas button[data-aba="mapa"] { order: 3; }
+body.gerente .abas button[data-aba="prospeccao"] { order: 4; }
+body.gerente .abas button { font-size: 14px; padding: 12px 2px; }
+.g-lancando { display: flex; align-items: center; gap: 10px; background: var(--azul-claro); border: 1px solid #C9DBF0;
+  border-radius: 14px; padding: 10px 14px; font-size: 14px; }
+.g-lancando .suave { margin-left: auto; font-size: 12px; }
+.g-rolar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.g-rolar .chip { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.g-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.g-tile { background: var(--card); border: 1px solid var(--borda); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; cursor: pointer; }
+.g-tile.amarelo { background: #FFFBEB; border-color: #FCD34D; }
+.g-num { font-size: 28px; font-weight: 800; line-height: 1.05; }
+.g-esperando { color: #B45309; } .g-feito { color: #15803D; }
+.g-vend { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #EDF1F6; cursor: pointer; }
+.g-vend:last-child { border-bottom: 0; }
+.g-vend .bolinha { flex: none; }
+.g-vend-nome { display: flex; flex-direction: column; min-width: 0; }
+.g-vend-nome .suave { font-size: 12px; }
+.g-vend-num { margin-left: auto; font-size: 13px; white-space: nowrap; }
+.g-aviso-filtro { font-size: 13px; background: var(--azul-claro); color: var(--azul); border-radius: 10px; padding: 8px 12px; }
+.g-aviso-filtro a { font-weight: 700; text-decoration: underline; cursor: pointer; }
+.g-filtros { display: flex; flex-direction: column; gap: 8px; }
+.g-sel { min-height: 40px; padding: 8px 10px; font-size: 14px; flex: 1; min-width: 0; }
+.g-grupo { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: #E9EDF3; font-weight: 700; font-size: 14px; }
+.g-grupo span { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--suave); }
+.item.g-amarelo { background: #FFFBEB; border-color: #FCD34D; }
+.item.g-verde { background: #F0FDF4; border-color: #86EFAC; }
+.g-info { font-size: 13px; }
+.g-etapa { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.g-espera { color: #B45309; font-size: 13px; font-weight: 700; }
+.g-ok { color: #15803D; font-size: 13px; font-weight: 700; }
+.g-dados { display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+.g-recado-caixa { background: #FFFBEB; border-color: #FCD34D; }
+.g-hist { display: flex; flex-direction: column; gap: 2px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #EDF1F6; }
+.g-hist:last-child { border-bottom: 0; }
+.g-sep { flex: none; width: 1px; background: var(--borda); margin: 4px 2px; }
+.bolinha.mini { width: 10px; height: 10px; box-shadow: 0 0 0 3px var(--anel, #10233A); }
+#g-f-corpo a.botao { text-decoration: none; color: var(--azul); text-align: center; font-weight: 700; }

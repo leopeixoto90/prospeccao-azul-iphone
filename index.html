@@ -47,6 +47,8 @@
     </div>
   </header>
   <nav class="abas" aria-label="Abas">
+    <button class="so-gerente" data-aba="painel" onclick="mostrarAba('painel')">📊 Painel</button>
+    <button class="so-gerente" data-aba="glista" onclick="mostrarAba('glista')">📋 Lista</button>
     <button class="ativa" data-aba="prospeccao" onclick="mostrarAba('prospeccao')">🔍 Prospecção</button>
     <button data-aba="mapa" onclick="mostrarAba('mapa')">🗺️ Mapa</button>
     <button data-aba="lista" onclick="mostrarAba('lista')">📋 Lista</button>
@@ -56,6 +58,7 @@
   <!-- ABA PROSPECÇÃO (A2) -->
   <section class="vista ativa" id="vista-prospeccao">
     <div class="form">
+      <div class="g-lancando so-gerente" id="g-lancando"></div>
       <div class="cartao">
         <label class="rotulo" for="p-construtora">Construtora ou cliente</label>
         <div class="com-sugestao">
@@ -155,6 +158,18 @@
     </div>
   </section>
 
+  <!-- MODO GERENTE (07/12/2026): Painel e Lista de todos os vendedores (gerente.js) -->
+  <section class="vista" id="vista-painel">
+    <div class="form" id="g-painel"></div>
+  </section>
+  <section class="vista" id="vista-glista">
+    <div class="form">
+      <input class="campo" id="g-busca" placeholder="🔎 Buscar obra, construtora, bairro, vendedor" oninput="montarListaGerente()" autocomplete="off">
+      <div id="g-filtros" class="g-filtros"></div>
+      <div id="g-lista" class="itens"></div>
+    </div>
+  </section>
+
   <!-- ABA PROPOSTAS (01/12/2026): criar proposta sem obra e as feitas no celular -->
   <section class="vista" id="vista-propostas">
     <div class="form">
@@ -164,6 +179,12 @@
     </div>
   </section>
 </div>
+
+<!-- MODO GERENTE: ficha da obra de um vendedor (só ler + ★ recado) -->
+<section class="tela-cheia" id="g-ficha">
+  <div class="lista-topo"><span id="g-f-titulo">Obra</span><button class="botao pequeno" onclick="fecharFichaGerente()">✕ Fechar</button></div>
+  <div class="form rolar" id="g-f-corpo"></div>
+</section>
 
 <!-- FICHA DA OBRA: completar depois (tipo, volume, contatos, proposta, perdida) -->
 <section class="tela-cheia" id="ficha">
@@ -349,5 +370,6 @@
 <script src="app.js"></script>
 <script src="proposta_pdf.js"></script>
 <script src="propostas.js"></script>
+<script src="gerente.js"></script>
 </body>
 </html>
