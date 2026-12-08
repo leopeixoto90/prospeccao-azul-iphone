@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.15.0";
+const VERSAO_APP = "0.15.1";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1960,6 +1960,29 @@ const PH = {
     if (uri && P && P.Share) {
       try { await P.Share.share({title: `Proposta ${p.numero}`, files: [uri], dialogTitle: "Mandar a proposta"}); }
       catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
-    } else if (NO_IPHONE) { verProposta(p.codigo); setTimeout(imprimirPrevia, 600); }
+    } else if (NO_IPHONE) { verProposta(p.codigo); }  // a prévia fica aberta com o 🖨️ PDF, se precisar de novo
   },
+  // Só no iPhone: imprime a proposta na própria página do app (o iOS não imprime o quadro da prévia
+  // e só abre a tela de imprimir se ela vier direto do toque).
+  imprimir: NO_IPHONE ? imprimirNoIphone : null,
 };
+// A proposta vai para a caixa #impressao (num shadow DOM, para o desenho dela não se misturar com o do app).
+// Na impressão, o app.css esconde todo o resto e mostra só essa caixa.
+let tituloAntesDeImprimir = null;
+function imprimirNoIphone(p) {
+  let caixa = document.getElementById("impressao");
+  if (!caixa) {
+    caixa = document.createElement("div"); caixa.id = "impressao";
+    document.body.appendChild(caixa); caixa.attachShadow({mode: "open"});
+  }
+  const doc = new DOMParser().parseFromString(htmlDaProposta(p), "text/html");
+  const css = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n")
+    .replace(/@page\s*\{[^}]*\}/g, "").replace(/(^|[{}\s])body\s*\{/g, "$1:host{");
+  caixa.shadowRoot.innerHTML = `<style>${css}</style>` + doc.body.innerHTML;
+  if (tituloAntesDeImprimir === null) tituloAntesDeImprimir = document.title;
+  document.title = nomeDoPdf(p).replace(/\.pdf$/, "");  // vira o nome do PDF
+  try { window.print(); } catch (e) { aviso("Não deu para abrir a impressão.", true); }
+}
+window.addEventListener("afterprint", () => {
+  if (tituloAntesDeImprimir !== null) { document.title = tituloAntesDeImprimir; tituloAntesDeImprimir = null; }
+});

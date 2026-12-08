@@ -303,3 +303,12 @@ body.gerente .abas button { font-size: 14px; padding: 12px 2px; }
 .g-sep { flex: none; width: 1px; background: var(--borda); margin: 4px 2px; }
 .bolinha.mini { width: 10px; height: 10px; box-shadow: 0 0 0 3px var(--anel, #10233A); }
 #g-f-corpo a.botao { text-decoration: none; color: var(--azul); text-align: center; font-weight: 700; }
+
+/* Proposta no iPhone: a impressão (Compartilhar › PDF) mostra só a proposta (caixa #impressao). */
+#impressao { display: none; }
+@media print {
+  @page { size: A4; margin: 11mm 12mm 6mm 12mm; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; display: block !important; }
+  body > *:not(#impressao) { display: none !important; }
+  #impressao { display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
