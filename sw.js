@@ -1,13 +1,15 @@
 // Prospecção Azul no iPhone (PWA): guarda o app no aparelho para abrir sem internet.
 // Primeiro tenta a internet (para pegar a versão nova); sem internet, usa a cópia guardada.
 // O mapa (imagens das ruas) não é guardado aqui: sem internet ele fica cinza, como no Android.
-const CACHE = "prospeccao-azul-v6";
+const CACHE = "prospeccao-azul-v7";
 const ARQUIVOS = ["./", "./index.html", "./app.css", "./app.js", "./logo.png", "./icone-180.png", "./manifest.webmanifest",
   "./leaflet/leaflet.css", "./leaflet/leaflet.js", "./leaflet/MarkerCluster.css", "./leaflet/MarkerCluster.Default.css",
   "./leaflet/leaflet.markercluster.js",
   // Proposta (01/12/2026): o desenho do PDF, o logo e as fontes.
   "./proposta_pdf.js", "./propostas.js", "./gerente.js", "./proposta/logo.png",
-  "./fontes/LiberationSans-Regular.ttf", "./fontes/LiberationSans-Bold.ttf", "./fontes/LiberationSans-Italic.ttf", "./fontes/LiberationSans-BoldItalic.ttf"];
+  "./fontes/LiberationSans-Regular.ttf", "./fontes/LiberationSans-Bold.ttf", "./fontes/LiberationSans-Italic.ttf", "./fontes/LiberationSans-BoldItalic.ttf",
+  // PDF da proposta no iPhone (08/12/2026): o app monta o PDF sozinho.
+  "./pdf/html2canvas.min.js", "./pdf/jspdf.umd.min.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

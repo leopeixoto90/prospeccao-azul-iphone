@@ -337,8 +337,7 @@ function confirmarGerar() {
     `${p.tipo === "concreto" ? "Concreto" : "Argamassa"} para ${p.destinatario.nome} · ${dinheiro(PropostaPDF.total(p))}\n` +
     (obra ? `A obra "${obra.obra || obra.construtora}" fica com "Há proposta ativa" = Sim.` : "Sem obra: ela entra na sua Lista como 📞 Telefone/Indicação, com Falta visita.") +
     "\n" + PH.textoEnviar, [
-      // iPhone: a tela de imprimir tem de abrir JÁ no toque (o iOS bloqueia se vier depois de uma espera).
-      {texto: "📄 Gerar PDF e enviar", classe: "principal", acao: () => { if (PH.imprimir) PH.imprimir(p); gerarEEnviar(); }},
+      {texto: "📄 Gerar PDF e enviar", classe: "principal", acao: () => gerarEEnviar()},
       {texto: "Voltar"}]);
 }
 async function gerarEEnviar() {
@@ -361,7 +360,6 @@ async function gerarEEnviar() {
 async function enviarDeNovo(cod) {
   const p = propostas.find(x => x.codigo === cod);
   if (!p) return;
-  if (PH.imprimir) { PH.imprimir(p); return; }  // iPhone: imprimir direto no toque
   aviso("Gerando o PDF…");
   try { await PH.entregar(p, await PH.prepararPdf(p)); }
   catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); }

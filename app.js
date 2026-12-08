@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.15.1";
+const VERSAO_APP = "0.15.2";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1927,8 +1927,8 @@ const guardarProposta = p => tx("propostas", "readwrite", s => s.put(p));
 function propostasPendentes() { return propostas.filter(p => !p.exportado_em && p.vendedor_codigo === cartao.vendedor.codigo); }
 const PH = {
   logo: "proposta/logo.png", cabeca: FONTES_ARIAL, imprimePrevia: NO_IPHONE,
-  rotuloEnviar: NO_IPHONE ? "🖨️ PDF" : "📤 Enviar de novo",
-  textoEnviar: NO_IPHONE ? "No iPhone abre a tela de imprimir: toque em Compartilhar (ou abra o PDF) para mandar no WhatsApp." : "Depois abre o compartilhar: escolha o WhatsApp do cliente.",
+  rotuloEnviar: "📤 Enviar de novo",
+  textoEnviar: NO_IPHONE ? "Depois toque em \"Mandar o PDF\": escolha o WhatsApp do cliente." : "Depois abre o compartilhar: escolha o WhatsApp do cliente.",
   novoCodigo: () => codigo(),
   obras: () => prospeccoes,
   podeNaFicha: () => !!(ficha && !deOutro(ficha)),
@@ -1941,11 +1941,11 @@ const PH = {
     await guardar(o);
     return o.codigo;
   },
-  // Android (APK): o plugin PdfDocumento grava o PDF. iPhone: a tela de imprimir (Compartilhar › PDF).
+  // Android (APK): o plugin PdfDocumento grava o PDF. iPhone: o próprio app monta o PDF (pdfNoIphone).
   async prepararPdf(p) {
     const P = window.Capacitor && window.Capacitor.Plugins;
-    if (!NO_IPHONE && (!P || !P.PdfDocumento)) throw new Error("este APK não tem o gerador de PDF. Instale o APK novo.");
-    if (!P || !P.PdfDocumento) return null;
+    if (NO_IPHONE && (!P || !P.PdfDocumento)) return pdfNoIphone(p);
+    if (!P || !P.PdfDocumento) throw new Error("este APK não tem o gerador de PDF. Instale o APK novo.");
     try {
       return (await P.PdfDocumento.gerar({html: htmlDaProposta(p), nome: nomeDoPdf(p), limite_ms: 30000})).uri;
     } catch (e) {
@@ -1957,32 +1957,82 @@ const PH = {
   },
   async entregar(p, uri) {
     const P = window.Capacitor && window.Capacitor.Plugins;
+    if (uri instanceof Blob) { mandarPdfNoIphone(p, uri); return; }
     if (uri && P && P.Share) {
       try { await P.Share.share({title: `Proposta ${p.numero}`, files: [uri], dialogTitle: "Mandar a proposta"}); }
       catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
-    } else if (NO_IPHONE) { verProposta(p.codigo); }  // a prévia fica aberta com o 🖨️ PDF, se precisar de novo
+    }
   },
-  // Só no iPhone: imprime a proposta na própria página do app (o iOS não imprime o quadro da prévia
-  // e só abre a tela de imprimir se ela vier direto do toque).
-  imprimir: NO_IPHONE ? imprimirNoIphone : null,
+  // Só no iPhone: o 🖨️ PDF da prévia monta o PDF e oferece o botão de mandar.
+  imprimir: NO_IPHONE ? async p => {
+    aviso("Gerando o PDF…");
+    try { await PH.entregar(p, await PH.prepararPdf(p)); }
+    catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); }
+  } : null,
 };
-// A proposta vai para a caixa #impressao (num shadow DOM, para o desenho dela não se misturar com o do app).
-// Na impressão, o app.css esconde todo o resto e mostra só essa caixa.
-let tituloAntesDeImprimir = null;
-function imprimirNoIphone(p) {
-  let caixa = document.getElementById("impressao");
-  if (!caixa) {
-    caixa = document.createElement("div"); caixa.id = "impressao";
-    document.body.appendChild(caixa); caixa.attachShadow({mode: "open"});
-  }
-  const doc = new DOMParser().parseFromString(htmlDaProposta(p), "text/html");
-  const css = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n")
-    .replace(/@page\s*\{[^}]*\}/g, "").replace(/(^|[{}\s])body\s*\{/g, "$1:host{");
-  caixa.shadowRoot.innerHTML = `<style>${css}</style>` + doc.body.innerHTML;
-  if (tituloAntesDeImprimir === null) tituloAntesDeImprimir = document.title;
-  document.title = nomeDoPdf(p).replace(/\.pdf$/, "");  // vira o nome do PDF
-  try { window.print(); } catch (e) { aviso("Não deu para abrir a impressão.", true); }
+// ═══ iPhone: o app instalado na tela de início não abre a tela de imprimir (o iOS não deixa).
+// Então o próprio app desenha a proposta numa imagem (html2canvas) e monta o PDF (jsPDF), em folha A4.
+// Depois um botão abre o "Compartilhar" do iPhone com o arquivo (WhatsApp, Salvar em Arquivos…).
+const scriptsCarregados = {};
+function carregarScript(src) {
+  if (!scriptsCarregados[src]) scriptsCarregados[src] = new Promise((ok, erro) => {
+    const s = document.createElement("script"); s.src = src; s.onload = ok;
+    s.onerror = () => { delete scriptsCarregados[src]; erro(new Error("não carregou " + src + ". Abra o app com internet uma vez e tente de novo.")); };
+    document.head.appendChild(s);
+  });
+  return scriptsCarregados[src];
 }
-window.addEventListener("afterprint", () => {
-  if (tituloAntesDeImprimir !== null) { document.title = tituloAntesDeImprimir; tituloAntesDeImprimir = null; }
-});
+async function pdfNoIphone(p) {
+  await carregarScript("pdf/html2canvas.min.js");
+  await carregarScript("pdf/jspdf.umd.min.js");
+  // A4 = 210 x 297 mm; margens da proposta 11/12/6/12 mm → área 186 x 280 mm = 703 x 1058 px (96 por polegada).
+  const LARG = 703, ALT = 1058, MM = 25.4 / 96, ESCALA = 2;
+  const q = document.createElement("iframe");
+  q.setAttribute("aria-hidden", "true");
+  q.style.cssText = `position:fixed;left:-3000px;top:0;width:${LARG}px;height:${ALT}px;border:0;background:#fff`;
+  document.body.appendChild(q);
+  try {
+    await new Promise(ok => { q.onload = ok; q.srcdoc = htmlDaProposta(p); });
+    const d = q.contentDocument;
+    try { await d.fonts.ready; } catch (e) {}
+    await Promise.all([...d.images].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; })));
+    const alt = Math.max(ALT, d.documentElement.scrollHeight);
+    q.style.height = alt + "px";
+    await new Promise(ok => setTimeout(ok, 50));
+    const tela = await html2canvas(d.documentElement, {scale: ESCALA, backgroundColor: "#ffffff", width: LARG, height: alt,
+      windowWidth: LARG, windowHeight: alt, logging: false});
+    const pdf = new jspdf.jsPDF({unit: "mm", format: "a4", compress: true});
+    const porFolha = ALT * ESCALA;
+    for (let y = 0, n = 0; y < tela.height; y += porFolha, n++) {
+      const h = Math.min(porFolha, tela.height - y);
+      if (n > 0 && h < 20) break;  // sobra de 1 ou 2 linhas em branco
+      const pedaco = document.createElement("canvas");
+      pedaco.width = tela.width; pedaco.height = h;
+      const c = pedaco.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, pedaco.width, h);
+      c.drawImage(tela, 0, y, tela.width, h, 0, 0, tela.width, h);
+      if (n > 0) pdf.addPage();
+      pdf.addImage(pedaco.toDataURL("image/jpeg", 0.92), "JPEG", 12, 11, LARG * MM, h / ESCALA * MM);
+    }
+    pdf.setProperties({title: `Proposta ${p.numero}`});
+    return new File([pdf.output("blob")], nomeDoPdf(p), {type: "application/pdf"});
+  } finally { q.remove(); }
+}
+// O "Compartilhar" do iPhone só abre direto de um toque: por isso o botão.
+function mandarPdfNoIphone(p, arquivo) {
+  perguntar(`📄 PDF pronto · ${p.numero}`,
+    "Toque em \"Mandar o PDF\" e escolha o WhatsApp do cliente (ou \"Salvar em Arquivos\").", [
+      {texto: "📤 Mandar o PDF", classe: "principal", acao: () => compartilharPdf(arquivo)},
+      {texto: "Fechar"}]);
+}
+function compartilharPdf(arquivo) {
+  if (navigator.canShare && navigator.canShare({files: [arquivo]})) {
+    navigator.share({files: [arquivo]}).catch(e => {
+      if (e && e.name !== "AbortError") aviso("Não deu para compartilhar: " + (e.message || e), true);
+    });
+    return;
+  }
+  // Sem o Compartilhar com arquivo: abre o PDF (o iPhone mostra o PDF com o botão de compartilhar).
+  const url = URL.createObjectURL(arquivo), a = document.createElement("a");
+  a.href = url; a.download = arquivo.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
