@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.17.0";
+const VERSAO_APP = "0.18.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1967,6 +1967,26 @@ const PH = {
       catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
     }
   },
+  carregarDesenho: () => carregarScript("pdf/html2canvas.min.js"),
+  // Proposta como imagem. Android: grava as imagens e abre o compartilhar. iPhone: botão "Mandar" (precisa do toque).
+  async entregarImagens(p, arquivos) {
+    const P = window.Capacitor && window.Capacitor.Plugins;
+    if (P && P.Filesystem && P.Share) {
+      const uris = [];
+      for (const a of arquivos) {
+        const dados = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = erro; r.readAsDataURL(a); });
+        uris.push((await P.Filesystem.writeFile({path: a.name, data: dados, directory: "CACHE"})).uri);
+      }
+      try { await P.Share.share({title: `Proposta ${p.numero}`, files: uris, dialogTitle: "Mandar a proposta"}); }
+      catch (e) { if (!/cancel/i.test(String(e && e.message || e))) throw e; }
+      return;
+    }
+    const varias = arquivos.length > 1;
+    perguntar(`🖼️ ${varias ? arquivos.length + " imagens prontas" : "Imagem pronta"} · ${p.numero}`,
+      `Toque em "Mandar" e escolha o WhatsApp do cliente: ${varias ? "as imagens vão" : "vai"} como foto.` + (varias ? `\nA proposta tem ${arquivos.length} páginas: uma imagem para cada.` : ""), [
+        {texto: varias ? "📤 Mandar as imagens" : "📤 Mandar a imagem", classe: "principal", acao: () => compartilharArquivos(arquivos)},
+        {texto: "Fechar"}]);
+  },
   // Só no iPhone: o 🖨️ PDF da prévia monta o PDF e oferece o botão de mandar.
   imprimir: NO_IPHONE ? async p => {
     aviso("Gerando o PDF…");
@@ -1987,39 +2007,18 @@ function carregarScript(src) {
   return scriptsCarregados[src];
 }
 async function pdfNoIphone(p) {
-  await carregarScript("pdf/html2canvas.min.js");
   await carregarScript("pdf/jspdf.umd.min.js");
   // A4 = 210 x 297 mm; margens da proposta 11/12/6/12 mm → área 186 x 280 mm = 703 x 1058 px (96 por polegada).
-  const LARG = 703, ALT = 1058, MM = 25.4 / 96, ESCALA = 2;
-  const q = document.createElement("iframe");
-  q.setAttribute("aria-hidden", "true");
-  q.style.cssText = `position:fixed;left:-3000px;top:0;width:${LARG}px;height:${ALT}px;border:0;background:#fff`;
-  document.body.appendChild(q);
-  try {
-    await new Promise(ok => { q.onload = ok; q.srcdoc = htmlDaProposta(p); });
-    const d = q.contentDocument;
-    try { await d.fonts.ready; } catch (e) {}
-    await Promise.all([...d.images].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; })));
-    const alt = Math.max(ALT, d.documentElement.scrollHeight);
-    q.style.height = alt + "px";
-    await new Promise(ok => setTimeout(ok, 50));
-    const tela = await html2canvas(d.documentElement, {scale: ESCALA, backgroundColor: "#ffffff", width: LARG, height: alt,
-      windowWidth: LARG, windowHeight: alt, logging: false});
-    const pdf = new jspdf.jsPDF({unit: "mm", format: "a4", compress: true});
-    const porFolha = ALT * ESCALA;
-    for (let y = 0, n = 0; y < tela.height; y += porFolha, n++) {
-      const h = Math.min(porFolha, tela.height - y);
-      if (n > 0 && h < 20) break;  // sobra de 1 ou 2 linhas em branco
-      const pedaco = document.createElement("canvas");
-      pedaco.width = tela.width; pedaco.height = h;
-      const c = pedaco.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, pedaco.width, h);
-      c.drawImage(tela, 0, y, tela.width, h, 0, 0, tela.width, h);
-      if (n > 0) pdf.addPage();
-      pdf.addImage(pedaco.toDataURL("image/jpeg", 0.92), "JPEG", 12, 11, LARG * MM, h / ESCALA * MM);
-    }
-    pdf.setProperties({title: `Proposta ${p.numero}`});
-    return new File([pdf.output("blob")], nomeDoPdf(p), {type: "application/pdf"});
-  } finally { q.remove(); }
+  // O desenho e o corte das folhas são os mesmos da proposta como imagem (propostas.js).
+  const MM = 25.4 / 96, E = FOLHA.ESCALA;
+  const tela = await desenharProposta(p);
+  const pdf = new jspdf.jsPDF({unit: "mm", format: "a4", compress: true});
+  folhasDoDesenho(tela).forEach((f, n) => {
+    if (n > 0) pdf.addPage();
+    pdf.addImage(pedacoDoDesenho(tela, f).toDataURL("image/jpeg", 0.92), "JPEG", 12, 11, FOLHA.LARG * MM, f.h / E * MM);
+  });
+  pdf.setProperties({title: `Proposta ${p.numero}`});
+  return new File([pdf.output("blob")], nomeDoPdf(p), {type: "application/pdf"});
 }
 // O "Compartilhar" do iPhone só abre direto de um toque: por isso o botão.
 function mandarPdfNoIphone(p, arquivo) {
@@ -2028,15 +2027,18 @@ function mandarPdfNoIphone(p, arquivo) {
       {texto: "📤 Mandar o PDF", classe: "principal", acao: () => compartilharPdf(arquivo)},
       {texto: "Fechar"}]);
 }
-function compartilharPdf(arquivo) {
-  if (navigator.canShare && navigator.canShare({files: [arquivo]})) {
-    navigator.share({files: [arquivo]}).catch(e => {
+function compartilharPdf(arquivo) { compartilharArquivos([arquivo]); }
+function compartilharArquivos(arquivos) {
+  if (navigator.canShare && navigator.canShare({files: arquivos})) {
+    navigator.share({files: arquivos}).catch(e => {
       if (e && e.name !== "AbortError") aviso("Não deu para compartilhar: " + (e.message || e), true);
     });
     return;
   }
-  // Sem o Compartilhar com arquivo: abre o PDF (o iPhone mostra o PDF com o botão de compartilhar).
-  const url = URL.createObjectURL(arquivo), a = document.createElement("a");
-  a.href = url; a.download = arquivo.name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  // Sem o Compartilhar com arquivo: abre/baixa o arquivo (o iPhone mostra com o botão de compartilhar).
+  arquivos.forEach((arquivo, i) => setTimeout(() => {
+    const url = URL.createObjectURL(arquivo), a = document.createElement("a");
+    a.href = url; a.download = arquivo.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }, i * 400));
 }

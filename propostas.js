@@ -14,6 +14,8 @@
 //   PH.depois()                      recarrega e redesenha depois de gravar
 //   PH.prepararPdf(p)                antes de gravar: gera o PDF (pode dar erro); devolve o que entregar() usa
 //   PH.entregar(p, pdf)              depois de gravar: compartilha ou abre a impressão
+//   PH.entregarImagens(p, arquivos)  proposta como imagem (JPG, uma por página): compartilha ou baixa
+//   PH.carregarDesenho()             carrega o html2canvas (usado para a imagem)
 //   PH.novoCodigo(), PH.logo, PH.cabeca, PH.imprimePrevia, PH.rotuloEnviar, PH.textoEnviar, PH.podeNaFicha()
 "use strict";
 
@@ -51,7 +53,8 @@ function montarPropostas() {
         PropostaPDF.dataCurta(p.data)].filter(Boolean).map(esc).join(" · ")}</div>` +
       `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}</div>` +
       `<div class="linha"><button class="botao pequeno" onclick="verProposta('${p.codigo}')">👁️ Ver</button>` +
-      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button></div></div>`;
+      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button>` +
+      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}', true)">🖼️ Imagem</button></div></div>`;
   }).join("") : '<div class="suave" style="text-align:center;padding:24px">Nenhuma proposta ainda.<br>Toque em <b>＋ Criar nova proposta</b> ou abra uma obra na Lista e toque em <b>📄 Fazer proposta</b>.</div>';
 }
 function vencida(p) {
@@ -310,14 +313,17 @@ function mostrarDocumento(p, titulo) {
 function visualizarProposta() {
   const p = propostaPronta(proximoNumero());
   document.getElementById("pv-imprimir").hidden = true;
+  document.getElementById("pv-imagem").hidden = true;
   mostrarDocumento(p, `👁️ Prévia · ${p.numero}`);
 }
 function verProposta(cod) {
   const p = propostas.find(x => x.codigo === cod);
   if (!p) return;
   document.getElementById("pv-imprimir").hidden = !PH.imprimePrevia;
+  document.getElementById("pv-imagem").hidden = false;
   mostrarDocumento(p, `📄 ${p.numero}`);
 }
+function imagemDaPrevia() { if (pvProposta) enviarDeNovo(pvProposta.codigo, true); }
 function imprimirPrevia() {
   if (PH.imprimir && pvProposta) { PH.imprimir(pvProposta); return; }
   const q = document.getElementById("pv-quadro");
@@ -336,15 +342,17 @@ function confirmarGerar() {
   perguntar(`Gerar a proposta ${p.numero}?`,
     `${p.tipo === "concreto" ? "Concreto" : "Argamassa"} para ${p.destinatario.nome} · ${dinheiro(PropostaPDF.total(p))}\n` +
     (obra ? `A obra "${obra.obra || obra.construtora}" fica com "Há proposta ativa" = Sim.` : "Sem obra: ela entra na sua Lista como 📞 Telefone/Indicação, com Falta visita.") +
-    "\n" + PH.textoEnviar, [
+    "\n" + PH.textoEnviar + "\nCliente não abre PDF? Use 🖼️ Gerar imagem: vai como foto no WhatsApp.", [
       {texto: "📄 Gerar PDF e enviar", classe: "principal", acao: () => gerarEEnviar()},
+      {texto: "🖼️ Gerar imagem e enviar", acao: () => gerarEEnviar(true)},
       {texto: "Voltar"}]);
 }
-async function gerarEEnviar() {
+async function gerarEEnviar(comoImagem) {
   const p = propostaPronta(proximoNumero());
   let pdf;
-  aviso("Gerando o PDF…");
-  try { pdf = await PH.prepararPdf(p); } catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); return; }
+  aviso(comoImagem ? "Gerando a imagem…" : "Gerando o PDF…");
+  try { pdf = comoImagem ? await imagensDaProposta(p) : await PH.prepararPdf(p); }
+  catch (e) { perguntar(comoImagem ? "Não deu para gerar a imagem" : "Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); return; }
   const agora = agoraTexto();
   const mud = {campo: "Proposta", antes: "", depois: `${p.numero} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${dinheiro(PropostaPDF.total(p))}`};
   const obraCod = await PH.obraDaProposta(pr, p, agora, mud);
@@ -354,15 +362,83 @@ async function gerarEEnviar() {
   montarPropostasDaFicha();
   fecharProposta();
   if (abaAtual === "propostas") montarPropostas();
-  try { await PH.entregar(salva, pdf); } catch (e) { aviso("Não deu para compartilhar. Use " + PH.rotuloEnviar + ".", true); }
+  try { if (comoImagem) await PH.entregarImagens(salva, pdf); else await PH.entregar(salva, pdf); }
+  catch (e) { aviso("Não deu para compartilhar. Use " + (comoImagem ? "🖼️ Imagem" : PH.rotuloEnviar) + " na aba Propostas.", true); }
   aviso(`Proposta ${salva.numero} ✓ Vai para o gerente no próximo envio.`);
 }
-async function enviarDeNovo(cod) {
+async function enviarDeNovo(cod, comoImagem) {
   const p = propostas.find(x => x.codigo === cod);
   if (!p) return;
+  if (comoImagem) {
+    aviso("Gerando a imagem…");
+    try { await PH.entregarImagens(p, await imagensDaProposta(p)); }
+    catch (e) { perguntar("Não deu para gerar a imagem", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); }
+    return;
+  }
   aviso("Gerando o PDF…");
   try { await PH.entregar(p, await PH.prepararPdf(p)); }
   catch (e) { perguntar("Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); }
+}
+
+// ═══════════════════════════════════════════════ Proposta como imagem (16/12/2026)
+// Pedido de vendedora: tem cliente que não abre PDF no WhatsApp. Então a proposta também sai como
+// imagem JPG (uma por página, com a mesma cara do PDF) e vai como foto. O html2canvas desenha a
+// proposta (PH.carregarDesenho carrega a biblioteca); o PDF do iPhone usa o mesmo desenho.
+const FOLHA = {LARG: 703, ALT: 1058, ESCALA: 2};  // área útil da folha A4: 186 x 280 mm a 96 por polegada
+async function desenharProposta(p) {
+  if (!window.html2canvas) await PH.carregarDesenho();
+  const {LARG, ALT, ESCALA} = FOLHA;
+  const q = document.createElement("iframe");
+  q.setAttribute("aria-hidden", "true");
+  q.style.cssText = `position:fixed;left:-3000px;top:0;width:${LARG}px;height:${ALT}px;border:0;background:#fff`;
+  document.body.appendChild(q);
+  try {
+    await new Promise(ok => { q.onload = ok; q.srcdoc = htmlDaProposta(p); });
+    const d = q.contentDocument;
+    try { await d.fonts.ready; } catch (e) {}
+    await Promise.all([...d.images].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; })));
+    const alt = Math.max(ALT, d.documentElement.scrollHeight);
+    q.style.height = alt + "px";
+    await new Promise(ok => setTimeout(ok, 50));
+    return await html2canvas(d.documentElement, {scale: ESCALA, backgroundColor: "#ffffff", width: LARG, height: alt,
+      windowWidth: LARG, windowHeight: alt, logging: false});
+  } finally { q.remove(); }
+}
+// Corta o desenho em folhas. O corte sobe até achar uma faixa toda branca, para não partir uma linha ao meio.
+function folhasDoDesenho(tela) {
+  const porFolha = FOLHA.ALT * FOLHA.ESCALA, c = tela.getContext("2d"), folhas = [];
+  const branca = y => { const px = c.getImageData(0, y, tela.width, 1).data; for (let i = 0; i < px.length; i += 4) if (px[i] < 245 || px[i + 1] < 245 || px[i + 2] < 245) return false; return true; };
+  // Sem nada desenhado depois desta altura (sobra em branco no fim).
+  let fim = tela.height;
+  while (fim > 0 && branca(fim - 1)) fim--;
+  for (let y = 0; y < fim;) {
+    let h = Math.min(porFolha, fim - y);
+    if (y + h < fim) {
+      for (let k = y + h; k > y + porFolha * 0.75; k -= 2) if (branca(k)) { h = k - y; break; }
+    }
+    folhas.push({y, h});
+    y += h;
+  }
+  return folhas.length ? folhas : [{y: 0, h: tela.height}];
+}
+function pedacoDoDesenho(tela, f, margem) {
+  const m = margem || 0, pedaco = document.createElement("canvas");
+  pedaco.width = tela.width + 2 * m; pedaco.height = f.h + 2 * m;
+  const c = pedaco.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, pedaco.width, pedaco.height);
+  c.drawImage(tela, 0, f.y, tela.width, f.h, m, m, tela.width, f.h);
+  return pedaco;
+}
+function nomeDaImagem(p, n, total) {
+  return nomeDoPdf(p).replace(/\.pdf$/, "") + (total > 1 ? ` (${n} de ${total})` : "") + ".jpg";
+}
+async function imagensDaProposta(p) {
+  const tela = await desenharProposta(p), folhas = folhasDoDesenho(tela), arquivos = [];
+  for (let i = 0; i < folhas.length; i++) {
+    const pedaco = pedacoDoDesenho(tela, folhas[i], 24 * FOLHA.ESCALA);
+    const blob = await new Promise((ok, erro) => pedaco.toBlob(b => b ? ok(b) : erro(new Error("não deu para montar a imagem.")), "image/jpeg", 0.92));
+    arquivos.push(new File([blob], nomeDaImagem(p, i + 1, folhas.length), {type: "image/jpeg"}));
+  }
+  return arquivos;
 }
 // Obra nova por telefone (proposta sem obra): os mesmos campos nos dois lados.
 function obraPorTelefone(p, agora, mud) {
