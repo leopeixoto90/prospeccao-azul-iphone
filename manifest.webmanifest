@@ -1,7 +1,7 @@
 {
-  "name": "Prospecção Azul",
-  "short_name": "Prospecção",
-  "description": "App do vendedor do Prospecção Azul",
+  "name": "Azul Comercial 360",
+  "short_name": "Comercial 360",
+  "description": "App do vendedor do Azul Comercial 360",
   "lang": "pt-BR",
   "start_url": "./index.html",
   "scope": "./",

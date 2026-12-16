@@ -1,10 +1,10 @@
-// Prospecção Azul · app do vendedor (fase 2: cartão, Prospecção e Mapa).
+// Azul Comercial 360 · app do vendedor (fase 2: cartão, Prospecção e Mapa).
 // Fase 3: ficha da obra (completar depois) e Validar e exportar.
 // Fase 6: mapa novo do gerente (cartão com o mapa) e ⭐ prioridades.
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.16.0";
+const VERSAO_APP = "0.17.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -155,7 +155,7 @@ function perguntar(titulo, texto, botoes, extra) {
 // ═══════════════════════════════════════════════ Cartão do vendedor
 function escolherCartao() { const i = document.getElementById("arquivo-cartao"); i.value = ""; i.click(); }
 function validarCartao(c) {
-  if (!c || c.tipo !== TIPO_CARTAO) return "Este arquivo não é um cartão do vendedor do Prospecção Azul.";
+  if (!c || c.tipo !== TIPO_CARTAO) return "Este arquivo não é um cartão do vendedor do Azul Comercial 360.";
   if ((c.formato || 0) > FORMATO_CARTAO) return "Este cartão é de uma versão mais nova do programa. Peça o app atualizado ao Leonardo.";
   if (!c.vendedor || !c.vendedor.codigo || !c.vendedor.nome) return "O cartão está incompleto (sem o vendedor). Peça um novo ao Leonardo.";
   if (!c.listas || !Array.isArray(c.listas.etapas)) return "O cartão está incompleto (sem as listas). Peça um novo ao Leonardo.";
@@ -170,7 +170,7 @@ function lerCartao(ev) {
   leitor.readAsText(arq);
 }
 // Mesmo caminho para o arquivo escolhido no ⋮ e para o que chega de fora
-// (tocar no arquivo no WhatsApp › "Abrir com" ou "Compartilhar" › Prospecção Azul).
+// (tocar no arquivo no WhatsApp › "Abrir com" ou "Compartilhar" › Azul Comercial 360).
 function abrirArquivo(texto) {
   let novo;
   try { novo = JSON.parse(texto); } catch (e) { novo = null; }
@@ -201,7 +201,7 @@ function usarCartao(novo, opcoes) {
   }
   return aplicarCartao(novo, opcoes);
 }
-// Arquivo que outro app (WhatsApp, Arquivos…) mandou abrir no Prospecção Azul.
+// Arquivo que outro app (WhatsApp, Arquivos…) mandou abrir no Azul Comercial 360.
 // O lado Android (android_java/ArquivoRecebidoPlugin.java) guarda o arquivo até o app pedir.
 async function receberArquivoDeFora() {
   const P = window.Capacitor && window.Capacitor.Plugins;
@@ -290,7 +290,7 @@ function limparSobras() {
 }
 function abrirMenu() {
   const v = cartao.vendedor, sobras = sobrasCartaoAntigo().length;
-  perguntar("Prospecção Azul", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\n${textoDoLogin()}App versão ${VERSAO_APP}`, [
+  perguntar("Azul Comercial 360", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\n${textoDoLogin()}App versão ${VERSAO_APP}`, [
     ...(conectado() ? [{texto: "🔄 Sincronizar agora", classe: "principal", acao: () => sincronizar(true)}] : []),
     {texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: conectado() ? "" : "principal", acao: escolherCartao},
     // Com login, o computador é o próprio site (entra com o mesmo login): não precisa de arquivo.
@@ -1347,7 +1347,7 @@ function confirmarExportar() {
 function arquivoDeEnvio(itens) {
   return {
     tipo: "prospeccao_azul.envio_do_vendedor", formato: 1, envio_id: codigo(), gerado_em: agoraTexto(),
-    app: `Prospecção Azul ${VERSAO_APP}`, cartao_gerado_em: cartao.gerado_em || null,
+    app: `Azul Comercial 360 ${VERSAO_APP}`, cartao_gerado_em: cartao.gerado_em || null,
     vendedor: {codigo: cartao.vendedor.codigo, nome: cartao.vendedor.nome},
     // situacao "novo" = prospecção nova; "alterado" = atualização de uma já enviada.
     prospeccoes: itens,
@@ -1359,11 +1359,11 @@ async function compartilhar(nome, json, texto, titulo) {
   const P = window.Capacitor && window.Capacitor.Plugins;
   if (P && P.Filesystem && P.Share) {
     const r = await P.Filesystem.writeFile({path: nome, data: json, directory: "CACHE", encoding: "utf8"});
-    await P.Share.share({title: "Prospecção Azul", text: texto, url: r.uri, dialogTitle: titulo});
+    await P.Share.share({title: "Azul Comercial 360", text: texto, url: r.uri, dialogTitle: titulo});
   } else if (navigator.canShare && navigator.share) {
     // iPhone (PWA): a folha de compartilhar do iOS (WhatsApp, Salvar em Arquivos…).
     const arq = new File([json], nome, {type: "application/json"});
-    if (navigator.canShare({files: [arq]})) { await navigator.share({files: [arq], title: "Prospecção Azul", text: texto}); return; }
+    if (navigator.canShare({files: [arq]})) { await navigator.share({files: [arq], title: "Azul Comercial 360", text: texto}); return; }
     baixarArquivo(nome, json);
   } else baixarArquivo(nome, json);
 }
@@ -1790,7 +1790,7 @@ function nomeDaCopia() {
 }
 async function gerarCopia() {
   const c = Object.assign({}, cartao); delete c.mapa;
-  const copia = {tipo: TIPO_COPIA, formato: 1, copia_id: codigo(), gerado_em: agoraTexto(), app: `Prospecção Azul ${VERSAO_APP}`,
+  const copia = {tipo: TIPO_COPIA, formato: 1, copia_id: codigo(), gerado_em: agoraTexto(), app: `Azul Comercial 360 ${VERSAO_APP}`,
     vendedor: {codigo: cartao.vendedor.codigo, nome: cartao.vendedor.nome}, cartao: c, prospeccoes: locais,
     // Propostas do celular: aparecem na aba Propostas do computador (e a numeração continua de lá).
     propostas: propostas.filter(p => p.vendedor_codigo === cartao.vendedor.codigo)};
@@ -1802,7 +1802,7 @@ async function gerarCopia() {
   copiaAberta = {id: copia.copia_id, em: copia.gerado_em};
   await gravarConfig("copia_aberta", copiaAberta);
   perguntar("Arquivo para o computador ✓",
-    "Abra este arquivo na versão do computador (Prospecção Azul do vendedor).\n" +
+    "Abra este arquivo na versão do computador (Azul Comercial 360 do vendedor).\n" +
     "Nada foi marcado como exportado: o gerente só recebe pelo \"Validar e exportar\" ou pelo computador.\n" +
     "Se mudar alguma coisa no computador, gere lá o arquivo \"PARA O CELULAR\" e abra aqui pelo menu ⋮.", [{texto: "Entendi", classe: "principal"}]);
 }

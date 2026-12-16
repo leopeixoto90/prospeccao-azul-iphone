@@ -1,4 +1,4 @@
-// Prospecção Azul · PROPOSTA no celular (desenho aprovado pelo Leonardo em 01/12/2026).
+// Azul Comercial 360 · PROPOSTA no celular (desenho aprovado pelo Leonardo em 01/12/2026).
 // - Aba 📄 Propostas: "＋ Criar nova proposta" (Argamassa ou Concreto) e as feitas no celular.
 // - Ficha da obra: "📄 Fazer proposta" já preenche obra, construtora e contato.
 // - Proposta sem obra (cliente ligou): ao gerar o PDF vira prospecção 📞 Telefone/Indicação (Falta visita).

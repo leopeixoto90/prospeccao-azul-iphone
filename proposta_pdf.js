@@ -1,4 +1,4 @@
-/* Desenho da proposta (PDF) do Prospecção Azul.
+/* Desenho da proposta (PDF) do Azul Comercial 360.
  *
  * Os dois modelos do Leonardo (Word "Proposta Argamassa MODELO SIMPLES" e
  * "Proposta Concreto MODELO 1 folha", 01/12/2026), no mesmo desenho que o

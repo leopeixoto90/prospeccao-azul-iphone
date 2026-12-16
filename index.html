@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F4C81">
-<title>Prospecção Azul</title>
+<title>Azul Comercial 360</title>
 <link rel="stylesheet" href="leaflet/leaflet.css">
 <link rel="stylesheet" href="leaflet/MarkerCluster.css">
 <link rel="stylesheet" href="leaflet/MarkerCluster.Default.css">
@@ -16,20 +16,20 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Prospecção">
+<meta name="apple-mobile-web-app-title" content="Comercial 360">
 </head>
 <body>
 
 <!-- ═══════════════ PRIMEIRA ABERTURA (A1): pede o cartão do vendedor -->
 <section class="boas-vindas" id="boas-vindas" hidden>
   <img class="logo grande" src="logo.png" alt="">
-  <h1>Prospecção Azul</h1>
+  <h1>Azul Comercial 360</h1>
   <p>Para começar, entre com o <b>login e a senha</b> que o Leonardo passou para você.</p>
   <button class="botao principal largo" onclick="abrirLogin()">🔑 Entrar com login e senha</button>
   <p class="dica">Ainda não tem login? Abra o seu <b>cartão do vendedor</b>, o arquivo com o seu nome (ex.: <b>CAMILA.json</b>) que veio no WhatsApp.</p>
   <button class="botao largo" onclick="escolherCartao()">📂 Abrir meu cartão do vendedor</button>
   <div class="dica-iphone" id="dica-iphone" hidden>
-    <p id="dica-instalar"><b>1º</b> Instale: toque em <b>Compartilhar</b> (o quadrado com a seta ⬆ embaixo) › <b>Adicionar à Tela de Início</b>. Depois abra o Prospecção Azul pelo ícone novo.</p>
+    <p id="dica-instalar"><b>1º</b> Instale: toque em <b>Compartilhar</b> (o quadrado com a seta ⬆ embaixo) › <b>Adicionar à Tela de Início</b>. Depois abra o Azul Comercial 360 pelo ícone novo.</p>
     <p><b>No iPhone:</b> no WhatsApp, toque no arquivo › <b>Compartilhar</b> › <b>Salvar em Arquivos</b>. Depois, aqui, toque no botão azul e escolha o arquivo em <b>Arquivos</b>.</p>
   </div>
 </section>
@@ -39,7 +39,7 @@
   <header class="topo">
     <div class="marca">
       <img class="logo" src="logo.png" alt="">
-      <span>Prospecção Azul<span class="quem" id="quem"></span></span>
+      <span>Azul Comercial 360<span class="quem" id="quem"></span></span>
     </div>
     <div class="linha">
       <button class="selo" id="selo" onclick="tocarSelo()">0 para exportar</button>
