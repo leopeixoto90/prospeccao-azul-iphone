@@ -39,6 +39,36 @@ function proximoNumero() {
   return `P-${ano}-${sigla}-${String(ult + 1).padStart(3, "0")}`;
 }
 
+// ═══════════════════════════════════════════════ Decisão do gerente (09/12, feito em 16/12/2026)
+// O gerente aprova (✓ selo verde) ou desaprova (✕ vermelha: o vendedor não manda mais ao cliente)
+// no site. Chega na sincronização junto com as propostas (p.decisao). Na lixeira: sai do aparelho.
+function desaprovada(p) { return !!p && p.decisao === "desaprovada"; }
+function seloDecisao(p) {
+  if (p.decisao === "aprovada") return '<span class="etiqueta" style="background:#E8F4EE;color:#1F6B45">✓ aprovada</span>';
+  if (desaprovada(p)) return '<span class="etiqueta" style="background:#FDECEC;color:#A52828">✕ desaprovada</span>';
+  return "";
+}
+function avisarDesaprovada(p) {
+  perguntar("Proposta desaprovada", `O gerente desaprovou a proposta ${p.numero}. Ela não pode mais ser mandada ao cliente.\nSe precisar, faça uma proposta nova ou fale com o gerente.`,
+    [{texto: "Entendi", classe: "principal"}]);
+}
+// O que veio do servidor: as que faltam aqui entram, as que já tem recebem a decisão do gerente,
+// e as da lixeira saem. Devolve {novas: [...], mudadas: [...], tirar: [códigos]} para o app/site gravar.
+function propostasDoServidor(locais, lista, lixeira) {
+  const novas = [], mudadas = [], tirar = [];
+  for (const p of lista || []) {
+    if (!p || !p.codigo) continue;
+    const atual = locais.find(x => x.codigo === p.codigo);
+    if (!atual) { novas.push(p); continue; }
+    if ((atual.decisao || null) !== (p.decisao || null)) {
+      atual.decisao = p.decisao || null; atual.decisao_em = p.decisao_em || null;
+      mudadas.push(atual);
+    }
+  }
+  for (const cod of lixeira || []) if (locais.some(x => x.codigo === cod)) tirar.push(cod);
+  return {novas, mudadas, tirar};
+}
+
 // ═══════════════════════════════════════════════ Aba Propostas
 function montarPropostas() {
   const caixa = document.getElementById("pr-lista");
@@ -46,15 +76,17 @@ function montarPropostas() {
   const minhas = propostas.filter(p => p.vendedor_codigo === cartao.vendedor.codigo);
   caixa.innerHTML = minhas.length ? minhas.map(p => {
     const obra = p.obra && p.obra.nome ? p.obra.nome : "";
-    return `<div class="item"><div class="titulo"><span>${esc(p.numero)} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}</span>` +
-      (p.exportado_em ? '<span class="etiqueta">exportada ✓</span>' : '<span class="etiqueta novo">a exportar</span>') + "</div>" +
+    const fora = desaprovada(p);
+    return `<div class="item"${fora ? ' style="border-left:4px solid #A52828;background:#FFF7F7"' : ""}><div class="titulo"><span>${esc(p.numero)} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}</span>` +
+      `<span>${seloDecisao(p)}${p.exportado_em ? '<span class="etiqueta">exportada ✓</span>' : '<span class="etiqueta novo">a exportar</span>'}</span></div>` +
       `<div>${esc(p.destinatario && p.destinatario.nome || "")}</div>` +
       `<div class="suave">${[obra, PropostaPDF.volumeTotal(p) ? fmtVolume(PropostaPDF.volumeTotal(p)) + " m³" : "", PropostaPDF.total(p) ? dinheiro(PropostaPDF.total(p)) : "",
         PropostaPDF.dataCurta(p.data)].filter(Boolean).map(esc).join(" · ")}</div>` +
       `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}</div>` +
+      (fora ? '<div style="color:#A52828"><b>✕ Desaprovada pelo gerente:</b> não pode ser mandada ao cliente.</div>' : "") +
       `<div class="linha"><button class="botao pequeno" onclick="verProposta('${p.codigo}')">👁️ Ver</button>` +
-      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button>` +
-      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}', true)">🖼️ Imagem</button></div></div>`;
+      (fora ? "" : `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button>` +
+      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}', true)">🖼️ Imagem</button>`) + "</div></div>";
   }).join("") : '<div class="suave" style="text-align:center;padding:24px">Nenhuma proposta ainda.<br>Toque em <b>＋ Criar nova proposta</b> ou abra uma obra na Lista e toque em <b>📄 Fazer proposta</b>.</div>';
 }
 function vencida(p) {
@@ -319,12 +351,13 @@ function visualizarProposta() {
 function verProposta(cod) {
   const p = propostas.find(x => x.codigo === cod);
   if (!p) return;
-  document.getElementById("pv-imprimir").hidden = !PH.imprimePrevia;
-  document.getElementById("pv-imagem").hidden = false;
-  mostrarDocumento(p, `📄 ${p.numero}`);
+  document.getElementById("pv-imprimir").hidden = !PH.imprimePrevia || desaprovada(p);
+  document.getElementById("pv-imagem").hidden = desaprovada(p);
+  mostrarDocumento(p, `📄 ${p.numero}${desaprovada(p) ? " · ✕ DESAPROVADA" : ""}`);
 }
 function imagemDaPrevia() { if (pvProposta) enviarDeNovo(pvProposta.codigo, true); }
 function imprimirPrevia() {
+  if (desaprovada(pvProposta)) { avisarDesaprovada(pvProposta); return; }
   if (PH.imprimir && pvProposta) { PH.imprimir(pvProposta); return; }
   const q = document.getElementById("pv-quadro");
   try { q.contentWindow.focus(); q.contentWindow.print(); } catch (e) { aviso("Não deu para abrir a impressão.", true); }
@@ -369,6 +402,7 @@ async function gerarEEnviar(comoImagem) {
 async function enviarDeNovo(cod, comoImagem) {
   const p = propostas.find(x => x.codigo === cod);
   if (!p) return;
+  if (desaprovada(p)) { avisarDesaprovada(p); return; }
   if (comoImagem) {
     aviso("Gerando a imagem…");
     try { await PH.entregarImagens(p, await imagensDaProposta(p)); }
@@ -472,7 +506,7 @@ function montarPropostasDaFicha() {
   caixa.hidden = !PH.podeNaFicha() && !propostas.some(p => p.obra_codigo === ficha.codigo);
   const desta = propostas.filter(p => p.obra_codigo === ficha.codigo);
   caixa.innerHTML = '<div class="rotulo">Propostas desta obra</div>' + desta.map(p =>
-    `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.total(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
+    `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} ${seloDecisao(p)}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.total(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
     `<button class="botao pequeno" onclick="verProposta('${p.codigo}')" aria-label="Ver a proposta ${esc(p.numero)}">👁️</button></div>`).join("") +
     (PH.podeNaFicha() ? '<button class="botao principal" onclick="fazerPropostaDaObra()">📄 Fazer proposta</button>' : (desta.length ? "" : '<div class="dica">Nenhuma proposta.</div>'));
 }

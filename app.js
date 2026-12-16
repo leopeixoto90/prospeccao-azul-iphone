@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.18.0";
+const VERSAO_APP = "0.19.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -57,6 +57,19 @@ function filialMaisPerto(lat, lng) {
   filiais().forEach(f => { const m = distancia(lat, lng, f.latitude, f.longitude); if (!melhor || m < melhor.m) melhor = {f, m}; });
   return melhor;
 }
+// Distância de carro (09/12): o servidor calcula uma vez e manda em p.rota {filial, km, ponto}.
+// Vale só se a obra continua no mesmo ponto; senão (ou sem rota ainda) fica a linha reta, com "~".
+function filialDaObra(p) {
+  if (!p || p.latitude == null) return null;
+  const r = p.rota, ponto = `${Number(p.latitude).toFixed(5)},${Number(p.longitude).toFixed(5)}`;
+  const reta = filialMaisPerto(p.latitude, p.longitude);
+  if (r && r.ponto === ponto && r.km != null) {
+    const f = filiais().find(x => x.nome === r.filial);
+    if (f) return {f, m: r.km * 1000, rota: true, reta: reta ? reta.m : null};
+  }
+  return reta ? {f: reta.f, m: reta.m, rota: false, reta: reta.m} : null;
+}
+function textoDist(fp) { return (fp.rota ? "" : "~") + fmtDist(fp.m); }
 
 // prospeccoes = as que aparecem; locais = todas do celular (inclui as excluídas que ainda vão
 // avisar o gerente no próximo envio).
@@ -1110,10 +1123,10 @@ function montarFicha() {
   const estou = document.getElementById("f-estou");
   estou.textContent = faltaVisita(f) || f.latitude == null ? "📍 Estou na obra" : "📍 Estou na obra (corrigir a localização)";
   estou.className = "botao" + (faltaVisita(f) ? " principal" : "");
-  const fp = filialMaisPerto(f.latitude, f.longitude);
+  const fp = filialDaObra(f);
   if (fp) {
-    const fora = fp.m > param("filial_alcance_km") * 1000;
-    info.push(`<div class="linha"><span class="filial-a mini">A</span><span>${fmtDist(fp.m)} da filial <b>${esc(fp.f.nome)}</b> <span class="suave">· em linha reta</span>${fora ? ` <b style="color:#B91C1C">· fora do alcance de ${param("filial_alcance_km")} km</b>` : ""}</span></div>`);
+    const fora = fp.reta > param("filial_alcance_km") * 1000;   // o alcance continua em linha reta
+    info.push(`<div class="linha"><span class="filial-a mini">A</span><span>${textoDist(fp)} da filial <b>${esc(fp.f.nome)}</b> <span class="suave">· ${fp.rota ? "de carro" : "em linha reta"}</span>${fora ? ` <b style="color:#B91C1C">· fora do alcance de ${param("filial_alcance_km")} km</b>` : ""}</span></div>`);
   }
   if ((f.historico || []).length) info.push(`<div class="suave">${f.historico.length} alteração(ões) registrada(s)</div>`);
   const dp = diasParada(f), btn = document.getElementById("f-igual");
@@ -1492,7 +1505,7 @@ async function entrarComLogin() {
   }
   usarCartao(novo, {
     depois: async () => {
-      await juntarPropostas(d.propostas); await recarregar();
+      await juntarPropostas(d.propostas, d.propostas_lixeira); await recarregar();
       nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo();
       if (novo.gerencia) perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! Este é o modo gerente: no 📊 Painel e na 📋 Lista você acompanha as obras de todos os vendedores, ` +
         "na hora em que eles lançam, e manda ★ recado pela ficha da obra.\nNo ➕ Lançar você lança as suas obras, igual aos vendedores.", [{texto: "Começar", classe: "principal"}]);
@@ -1505,14 +1518,14 @@ async function entrarComLogin() {
 }
 // Propostas que o gerente já tem (feitas aqui ou na versão do computador no site): as que faltam
 // aqui entram, para a lista e a numeração ficarem iguais nos dois lugares.
-async function juntarPropostas(lista) {
-  let n = 0;
-  for (const p of lista || []) {
-    if (!p || !p.codigo || propostas.some(x => x.codigo === p.codigo)) continue;
-    await guardarProposta(Object.assign({}, p, {exportado_em: p.exportado_em || agoraTexto()}));
-    n++;
-  }
-  if (n) await carregarPropostas();
+// Também a decisão do gerente (aprovada / desaprovada) e as que ele jogou na lixeira (saem daqui).
+async function juntarPropostas(lista, lixeira) {
+  const r = propostasDoServidor(propostas, lista, lixeira);
+  for (const p of r.novas) await guardarProposta(Object.assign({}, p, {exportado_em: p.exportado_em || agoraTexto()}));
+  for (const p of r.mudadas) await guardarProposta(p);
+  for (const cod of r.tirar) await tx("propostas", "readwrite", s => s.delete(cod));
+  const n = r.novas.length + r.mudadas.length + r.tirar.length;
+  if (n) { await carregarPropostas(); if (abaAtual === "propostas") montarPropostas(); }
   return n;
 }
 function agendarSincronizar(ms) {
@@ -1538,7 +1551,7 @@ async function sincronizar(manual) {
       return;
     }
     const antes = new Map(locais.map(p => [p.codigo, p.recado_id || null]));
-    await juntarPropostas(d.propostas);
+    await juntarPropostas(d.propostas, d.propostas_lixeira);
     await aplicarCartao(novo, {silencioso: true});
     nuvem.ultima = agoraTexto(); nuvem.erro = null;
     await gravarNuvem();

@@ -220,8 +220,8 @@ function montarFichaGerente() {
   if (p.perdida && (p.perdida_para_concreto || p.perdida_para_argamassa)) dados.push(`Perdida para: ${esc([p.perdida_para_concreto, p.perdida_para_argamassa].filter(Boolean).join(" / "))}`);
   if (p.proposta_ativa != null) dados.push(`Proposta: ${p.proposta_ativa ? "Sim" : "Não"}`);
   if (p.observacao) dados.push(`<span class="suave">Obs.: ${esc(p.observacao)}</span>`);
-  const fp = filialMaisPerto(p.latitude, p.longitude);
-  if (fp) dados.push(`<span class="suave">${fmtDist(fp.m)} da filial ${esc(fp.f.nome)} (linha reta)</span>`);
+  const fp = filialDaObra(p);
+  if (fp) dados.push(`<span class="suave">${textoDist(fp)} da filial ${esc(fp.f.nome)} (${fp.rota ? "de carro" : "linha reta"})</span>`);
   const contatos = (p.contatos || []).map(c => `<div class="linha">👤 <span>${esc([c.nome, c.cargo].filter(Boolean).join(" · "))}</span>` +
     (c.telefone ? `<a class="botao pequeno" style="margin-left:auto" href="tel:${esc(String(c.telefone).replace(/[^\d+]/g, ""))}">📞 ${esc(c.telefone)}</a>` : "") + "</div>").join("");
   const historico = (r && r.itens || []).slice(esp ? 1 : 0).map(i => `<div class="g-hist"><span>${fmtData(i.criado_em).slice(0, 8)} · “${esc(i.texto)}”</span>` +
