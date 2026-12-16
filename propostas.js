@@ -80,7 +80,7 @@ function montarPropostas() {
     return `<div class="item"${fora ? ' style="border-left:4px solid #A52828;background:#FFF7F7"' : ""}><div class="titulo"><span>${esc(p.numero)} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"}</span>` +
       `<span>${seloDecisao(p)}${p.exportado_em ? '<span class="etiqueta">exportada ✓</span>' : '<span class="etiqueta novo">a exportar</span>'}</span></div>` +
       `<div>${esc(p.destinatario && p.destinatario.nome || "")}</div>` +
-      `<div class="suave">${[obra, PropostaPDF.volumeTotal(p) ? fmtVolume(PropostaPDF.volumeTotal(p)) + " m³" : "", PropostaPDF.total(p) ? dinheiro(PropostaPDF.total(p)) : "",
+      `<div class="suave">${[obra, PropostaPDF.volumeTotal(p) ? fmtVolume(PropostaPDF.volumeTotal(p)) + " m³" : "", PropostaPDF.totalGeral(p) ? dinheiro(PropostaPDF.totalGeral(p)) : "",
         PropostaPDF.dataCurta(p.data)].filter(Boolean).map(esc).join(" · ")}</div>` +
       `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}</div>` +
       (fora ? '<div style="color:#A52828"><b>✕ Desaprovada pelo gerente:</b> não pode ser mandada ao cliente.</div>' : "") +
@@ -125,7 +125,7 @@ function abrirProposta(tipo, obraCodigo) {
   const c = cfgProp();
   pr = {tipo, obra_codigo: null, destinatario: {nome: "", ac: "", telefone: "", doc: "", email: ""},
     obra: {nome: "", endereco: "", bairro: "", cidade: ""}, itens: [itemNovo(tipo)], bombas: [],
-    pagamento: {antecipado: true, boleto: ""}, boletoLigado: false, taxa_retorno: true, obs: "",
+    pagamento: {antecipado: true, boleto: ""}, boletoLigado: false, taxa_retorno: true, obs: "", quadro_total: false,
     validade_dias: Number(c.validade_padrao) || 7};
   if (obraCodigo) usarObra(obraCodigo);
   document.getElementById("pr-titulo").textContent = `Nova proposta · ${tipo === "concreto" ? "Concreto" : "Argamassa"}`;
@@ -163,13 +163,28 @@ function tirarObra() { pr.obra_codigo = null; montarFormProposta(); }
 // Campo de texto ligado ao objeto pr (caminho "destinatario.nome", "itens.0.volume"…).
 function prCampo(caminho, rotulo, extra) {
   const v = caminho.split(".").reduce((o, k) => (o == null ? "" : o[k]), pr);
-  return `${rotulo ? `<label class="rotulo-campo">${rotulo}</label>` : ""}<input class="campo" value="${esc(v)}" autocomplete="off" ${extra || ""} oninput="prMudar('${caminho}', this.value)">`;
+  return `${rotulo ? `<label class="rotulo-campo">${rotulo}</label>` : ""}<input class="campo" value="${esc(v)}" autocomplete="off" data-c="${caminho}" ${extra || ""} oninput="prMudar('${caminho}', this.value)">`;
 }
 function prMudar(caminho, valor) {
   const k = caminho.split("."), ultimo = k.pop();
   k.reduce((o, x) => o[x], pr)[ultimo] = valor;
-  if (/^itens\.\d+\.(volume|preco)$/.test(caminho)) mostrarTotal();
+  const b = /^bombas\.(\d+)\.(\w+)$/.exec(caminho);
+  if (b) taxaMinimaAutomatica(pr.bombas[Number(b[1])], Number(b[1]), b[2]);
+  if (/^itens\.\d+\.(volume|preco)$/.test(caminho) || b) mostrarTotal();
   if (/^itens\.\d+\.traco$/.test(caminho)) montarFormProposta();
+}
+// Taxa mínima já vem preenchida = volume da taxa mínima × preço/m³ bombeado (o vendedor pode mudar;
+// depois que ele digita a taxa, ela não muda mais sozinha).
+function numTexto(n) { return n == null ? "" : n.toFixed(2).replace(".", ","); }
+function taxaMinimaAutomatica(b, i, campo) {
+  if (!b) return;
+  if (campo === "taxa_min") { b.taxa_manual = String(b.taxa_min || "").trim() !== ""; return; }
+  if ((campo !== "preco_m3" && campo !== "vol_min") || b.taxa_manual) return;
+  const preco = PropostaPDF.numero(b.preco_m3), vol = PropostaPDF.numero(b.vol_min);
+  if (preco === null || vol === null) return;
+  b.taxa_min = numTexto(preco * vol);
+  const el = document.querySelector(`#pr-bombas [data-c="bombas.${i}.taxa_min"]`);
+  if (el) el.value = b.taxa_min;
 }
 function prChips(opcoes, atual, acao, travado) {
   return `<div class="chips${travado ? " travado" : ""}">` + opcoes.map(o => {
@@ -180,6 +195,18 @@ function prChips(opcoes, atual, acao, travado) {
 function mostrarTotal() {
   const el = document.getElementById("pr-total");
   if (el) el.innerHTML = `Valor total <b>${dinheiro(PropostaPDF.total(pr))}</b>`;
+  if (pr.tipo !== "concreto") return;
+  const vol = PropostaPDF.volumeTotal(pr);
+  pr.bombas.forEach((b, i) => {
+    const v = PropostaPDF.valorBomba(b, vol), c = document.getElementById(`pr-bv-${i}`);
+    const fechado = v.minima && PropostaPDF.numero(b.preco_m3) === null;
+    if (c) c.innerHTML = `= <b>${dinheiro(v.valor)}</b>${fechado ? " (valor fechado)" : v.minima ? " (taxa mínima)" : ` (${fmtVolume(v.vol)} m³)`}`;
+  });
+  const q = document.getElementById("pr-quadro-resumo");
+  if (q) {
+    const t = PropostaPDF.totais(pr);
+    q.innerHTML = `Concreto <b>${dinheiro(t.concreto)}</b> + Bombeamento <b>${dinheiro(t.bomba)}</b><br>Total geral <b style="font-size:16px">${dinheiro(t.geral)}</b>`;
+  }
 }
 function montarFormProposta() {
   const c = cfgProp(), arg = pr.tipo === "argamassa";
@@ -213,10 +240,15 @@ function montarFormProposta() {
   if (!arg) {
     bombas.innerHTML = '<div class="rotulo">Bombeamento</div><div class="linha">' + TIPOS_BOMBA.map(t =>
       `<label class="marca"><input type="checkbox" ${pr.bombas.some(b => b.tipo === t) ? "checked" : ""} onchange="ligarBomba('${t}', this.checked)"> ${t}</label>`).join("") + "</div>" +
-      pr.bombas.map(b => { const i = pr.bombas.indexOf(b); return `<div class="sub-cartao"><b>${esc(b.tipo)}</b>
-        <div class="duas"><div>${prCampo(`bombas.${i}.volume`, "Volume m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.preco_m3`, "Valor R$/m³", 'inputmode="decimal"')}</div></div>
-        <div class="duas"><div>${prCampo(`bombas.${i}.vol_min`, "Volume taxa mínima m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.taxa_min`, "Taxa mínima R$", 'inputmode="decimal"')}</div></div></div>`; }).join("") +
-      (pr.bombas.length ? "" : '<div class="dica">Sem bomba: marque Estacionária e/ou Lança se for bombeado.</div>');
+      pr.bombas.map((b, i) => cartaoBomba(b, i)).join("") +
+      (pr.bombas.length ? "" : '<div class="dica">Sem bomba: marque Estacionária e/ou Lança se for bombeado.</div>') +
+      '<button class="botao" onclick="maisTaxaEspecifica()">＋ Adicionar taxa de bomba específica</button>' +
+      '<div class="dica">Ex.: hélice contínua, bomba o dia todo. Pode adicionar quantas precisar. Valor fechado? Preencha só a Taxa mínima R$.</div>' +
+      `<div class="sub-cartao" style="margin-top:6px"><label class="marca" style="white-space:normal"><input type="checkbox" ${pr.quadro_total ? "checked" : ""} onchange="ligarQuadro(this.checked)"> 📊 Gerar quadro de valor total</label>` +
+      (pr.quadro_total
+        ? '<div class="dica">No PDF sai o quadro: cada traço (volume × preço), o bombeamento e o total geral. Volume da bomba vazio = volume da proposta.</div><div id="pr-quadro-resumo"></div>'
+        : '<div class="dica">Desligado: o PDF sai sem valor total, como hoje.</div>') + "</div>";
+    mostrarTotal();
   }
   // Pagamento
   const pg = pr.pagamento;
@@ -268,13 +300,38 @@ function escolherColuna(i, campo, v) {
 }
 function maisItem() { if (pr.itens.length < MAX_ITENS[pr.tipo]) { pr.itens.push(itemNovo(pr.tipo)); montarFormProposta(); } }
 function tirarItem(i) { pr.itens.splice(i, 1); montarFormProposta(); }
-function ligarBomba(tipo, sim) {
+function bombaNova(tipo, especifica) {
   const b = cfgProp().bomba || {}, txt = n => (n == null || Number(n) === 0 ? "" : String(n).replace(".", ","));
-  if (sim && !pr.bombas.some(x => x.tipo === tipo)) pr.bombas.push({tipo, volume: "", preco_m3: "", vol_min: txt(b.vol_min), taxa_min: txt(b.taxa_min)});
-  if (!sim) pr.bombas = pr.bombas.filter(x => x.tipo !== tipo);
-  pr.bombas.sort((a, b2) => TIPOS_BOMBA.indexOf(a.tipo) - TIPOS_BOMBA.indexOf(b2.tipo));
+  const nova = {tipo, volume: "", preco_m3: "", vol_min: txt(b.vol_min), taxa_min: txt(b.taxa_min)};
+  if (especifica) Object.assign(nova, {especifica: true, obs: "", vol_min: "", taxa_min: ""});
+  return nova;
+}
+function ligarBomba(tipo, sim) {
+  if (sim && !pr.bombas.some(x => x.tipo === tipo && !x.especifica)) pr.bombas.push(bombaNova(tipo));
+  if (!sim) pr.bombas = pr.bombas.filter(x => x.tipo !== tipo || x.especifica);
+  // As normais primeiro (Estacionária, Lança); as taxas específicas depois, na ordem em que entraram.
+  const ordem = x => (x.especifica ? 10 : TIPOS_BOMBA.indexOf(x.tipo));
+  pr.bombas = pr.bombas.map((x, i) => [x, i]).sort((a, b2) => ordem(a[0]) - ordem(b2[0]) || a[1] - b2[1]).map(x => x[0]);
   montarFormProposta();
 }
+function cartaoBomba(b, i) {
+  const topo = b.especifica
+    ? `<div class="entre"><b>Taxa específica</b><button class="botao pequeno perigo" onclick="tirarTaxaEspecifica(${i})">🗑</button></div>` +
+      '<div class="rotulo-campo">Tipo de bomba</div>' + prChips(TIPOS_BOMBA, b.tipo, `(v => tipoTaxaEspecifica(${i}, v))`) +
+      prCampo(`bombas.${i}.obs`, "Observação *", 'placeholder="ex.: hélice contínua, bomba o dia todo"')
+    : `<b>${esc(b.tipo)}</b>`;
+  const soma = pr.quadro_total && pr.bombas.length > 1
+    ? `<label class="marca" style="white-space:normal;font-weight:400"><input type="checkbox" ${b.soma_total === false ? "" : "checked"} onchange="somaBomba(${i}, this.checked)"> Soma no total geral</label>` : "";
+  return `<div class="sub-cartao">${topo}
+        <div class="duas"><div>${prCampo(`bombas.${i}.volume`, "Volume m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.preco_m3`, "Valor R$/m³", 'inputmode="decimal"')}</div></div>
+        <div class="duas"><div>${prCampo(`bombas.${i}.vol_min`, "Volume taxa mínima m³", 'inputmode="decimal"')}</div><div>${prCampo(`bombas.${i}.taxa_min`, "Taxa mínima R$", 'inputmode="decimal"')}</div></div>` +
+    (pr.quadro_total ? `<div class="dica" id="pr-bv-${i}"></div>` : "") + soma + "</div>";
+}
+function maisTaxaEspecifica() { pr.bombas.push(bombaNova(TIPOS_BOMBA[0], true)); montarFormProposta(); }
+function tirarTaxaEspecifica(i) { pr.bombas.splice(i, 1); montarFormProposta(); }
+function tipoTaxaEspecifica(i, v) { pr.bombas[i].tipo = v; montarFormProposta(); }
+function somaBomba(i, sim) { pr.bombas[i].soma_total = sim; mostrarTotal(); }
+function ligarQuadro(sim) { pr.quadro_total = sim; montarFormProposta(); }
 // Antecipado já vem marcado e só sai se tocar nele; Boleto liga os prazos.
 function ligarPagamento(qual) {
   if (qual === "antecipado") pr.pagamento.antecipado = !pr.pagamento.antecipado;
@@ -293,7 +350,8 @@ function propostaPronta(numero) {
   return {
     numero, tipo: pr.tipo, data: hojeIso(), validade_dias: pr.validade_dias,
     destinatario: limpo(pr.destinatario), obra: limpo(pr.obra), itens,
-    bombas: pr.tipo === "concreto" ? pr.bombas.map(limpo) : [],
+    bombas: pr.tipo === "concreto" ? pr.bombas.map(b => { const r = limpo(b); delete r.taxa_manual; if (r.soma_total !== false) delete r.soma_total; return r; }) : [],
+    quadro_total: pr.tipo === "concreto" && !!pr.quadro_total,
     pagamento: {antecipado: !!pr.pagamento.antecipado, boleto: pr.boletoLigado ? pr.pagamento.boleto : ""},
     taxa_retorno: pr.tipo === "argamassa" && !!pr.taxa_retorno, obs: (pr.obs || "").trim(),
     assinatura: Object.assign({}, c.assinatura), textos: Object.assign({}, c.textos),
@@ -305,7 +363,8 @@ function conferirProposta(p) {
   if (!p.itens.length) return pr.tipo === "argamassa" ? "Preencha pelo menos um item: traço, volume e valor." : "Preencha pelo menos um item: volume e valor.";
   if (p.itens.some(i => PropostaPDF.numero(i.volume) === null)) return "Falta o volume (m³) de algum item.";
   if (p.itens.some(i => PropostaPDF.numero(i.preco) === null)) return "Falta o valor (R$/m³) de algum item.";
-  if (p.bombas.some(b => PropostaPDF.numero(b.preco_m3) === null && PropostaPDF.numero(b.taxa_min) === null)) return "Bombeamento: preencha o valor por m³ (ou a taxa mínima) da bomba marcada.";
+  if (p.bombas.some(b => b.especifica && !b.obs)) return "Taxa de bomba específica: escreva a observação (ex.: hélice contínua, bomba o dia todo).";
+  if (p.bombas.some(b => PropostaPDF.numero(b.preco_m3) === null && PropostaPDF.numero(b.taxa_min) === null)) return "Bombeamento: preencha o valor por m³ (ou a taxa mínima) de cada bomba e taxa específica.";
   if (pr.boletoLigado && !p.pagamento.boleto) return "Escolha o prazo do boleto.";
   if (!p.pagamento.antecipado && !p.pagamento.boleto) return "Escolha a forma de pagamento: Antecipado e/ou Boleto.";
   return null;
@@ -373,7 +432,7 @@ function confirmarGerar() {
   if (erro) { perguntar("Falta uma coisa", erro, [{texto: "Voltar", classe: "principal"}]); return; }
   const obra = pr.obra_codigo && PH.obras().find(x => x.codigo === pr.obra_codigo);
   perguntar(`Gerar a proposta ${p.numero}?`,
-    `${p.tipo === "concreto" ? "Concreto" : "Argamassa"} para ${p.destinatario.nome} · ${dinheiro(PropostaPDF.total(p))}\n` +
+    `${p.tipo === "concreto" ? "Concreto" : "Argamassa"} para ${p.destinatario.nome} · ${dinheiro(PropostaPDF.totalGeral(p))}\n` +
     (obra ? `A obra "${obra.obra || obra.construtora}" fica com "Há proposta ativa" = Sim.` : "Sem obra: ela entra na sua Lista como 📞 Telefone/Indicação, com Falta visita.") +
     "\n" + PH.textoEnviar + "\nCliente não abre PDF? Use 🖼️ Gerar imagem: vai como foto no WhatsApp.", [
       {texto: "📄 Gerar PDF e enviar", classe: "principal", acao: () => gerarEEnviar()},
@@ -387,7 +446,7 @@ async function gerarEEnviar(comoImagem) {
   try { pdf = comoImagem ? await imagensDaProposta(p) : await PH.prepararPdf(p); }
   catch (e) { perguntar(comoImagem ? "Não deu para gerar a imagem" : "Não deu para gerar o PDF", String(e && e.message || e), [{texto: "Entendi", classe: "principal"}]); return; }
   const agora = agoraTexto();
-  const mud = {campo: "Proposta", antes: "", depois: `${p.numero} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${dinheiro(PropostaPDF.total(p))}`};
+  const mud = {campo: "Proposta", antes: "", depois: `${p.numero} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${dinheiro(PropostaPDF.totalGeral(p))}`};
   const obraCod = await PH.obraDaProposta(pr, p, agora, mud);
   const salva = Object.assign({codigo: PH.novoCodigo(), vendedor_codigo: cartao.vendedor.codigo, obra_codigo: obraCod, criado_em: agora, exportado_em: null}, p);
   await PH.gravarProposta(salva);
@@ -506,7 +565,7 @@ function montarPropostasDaFicha() {
   caixa.hidden = !PH.podeNaFicha() && !propostas.some(p => p.obra_codigo === ficha.codigo);
   const desta = propostas.filter(p => p.obra_codigo === ficha.codigo);
   caixa.innerHTML = '<div class="rotulo">Propostas desta obra</div>' + desta.map(p =>
-    `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} ${seloDecisao(p)}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.total(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
+    `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} ${seloDecisao(p)}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.totalGeral(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
     `<button class="botao pequeno" onclick="verProposta('${p.codigo}')" aria-label="Ver a proposta ${esc(p.numero)}">👁️</button></div>`).join("") +
     (PH.podeNaFicha() ? '<button class="botao principal" onclick="fazerPropostaDaObra()">📄 Fazer proposta</button>' : (desta.length ? "" : '<div class="dica">Nenhuma proposta.</div>'));
 }

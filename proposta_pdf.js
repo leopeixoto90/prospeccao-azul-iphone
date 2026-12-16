@@ -42,6 +42,9 @@
     + ".itens td.total-v{background:#F3C139;color:#042233;font-weight:bold;font-size:9pt;white-space:nowrap}"
     + ".itens td.vazio{border:0}"
     + ".nota{font-size:6.5pt;color:#6B808C;margin-top:1mm}"
+    + ".quadro td.sub-r{background:#EEF3F6;font-weight:bold;text-align:right;font-size:7pt;letter-spacing:0.5pt;text-transform:uppercase}"
+    + ".quadro td.sub-v{background:#EEF3F6;font-weight:bold;white-space:nowrap}"
+    + ".quadro td.opc{color:#6B808C;font-weight:normal}"
     + ".pagamento{border:0.6pt solid #CFE0EA;padding:2mm 2.5mm;min-height:8mm;font-size:8.5pt;font-weight:bold;color:#042233}"
     + ".pagamento div+div{margin-top:1mm}"
     + ".pagamento .q{font-weight:normal;color:#6B808C;font-size:7pt}"
@@ -122,6 +125,62 @@
   }
   function volumeTotal(p) { return itensValidos(p).reduce((s, i) => s + (numero(i.volume) || 0), 0); }
 
+  // ── Quadro de valor total (concreto, 16/12/2026, aprovado pelo gerente em 15/12) ──
+  // Cada traço = volume × preço; bomba = volume bombeado (ou o da proposta) × preço/m³,
+  // mas abaixo do volume mínimo vale a taxa mínima. Total geral = concreto + bombas que somam.
+  function linhasBomba(p) { return (p.bombas || []).filter(b => !vazio(b.tipo)); }
+  /** {valor, vol, minima} de uma linha de bomba (normal ou taxa específica). */
+  function valorBomba(b, volProposta) {
+    const vb = numero(b.volume), vol = vb !== null ? vb : (volProposta || 0);
+    const preco = numero(b.preco_m3), volMin = numero(b.vol_min), taxa = numero(b.taxa_min);
+    if (taxa !== null && (preco === null || (volMin !== null && vol < volMin))) return {valor: taxa, vol, minima: true};
+    return {valor: vol * (preco || 0), vol, minima: false};
+  }
+  function somaNoTotal(b) { return b.soma_total !== false; }
+  function quadroLigado(p) { return !!p && p.tipo === "concreto" && !!p.quadro_total; }
+  /** {concreto, bomba, geral} da proposta (bomba só conta as linhas que somam). */
+  function totais(p) {
+    const concreto = total(p), vol = volumeTotal(p);
+    const bomba = p.tipo === "concreto" ? linhasBomba(p).filter(somaNoTotal).reduce((s, b) => s + valorBomba(b, vol).valor, 0) : 0;
+    return {concreto, bomba, geral: concreto + bomba};
+  }
+  /** O valor que a proposta mostra nas listas: com o quadro ligado, o total geral. */
+  function totalGeral(p) { return quadroLigado(p) ? totais(p).geral : total(p); }
+  function descricaoConcreto(i) {
+    if (ehContrapiso(i)) return esc(i.produto);
+    const partes = ["Concreto" + (vazio(i.fck) ? "" : ` FCK ${esc(i.fck)} MPa`)];
+    if (!vazio(i.utilizacao)) partes.push(esc(i.utilizacao));
+    if (i.cb === "B") partes.push("bombeável"); else if (i.cb === "C") partes.push("convencional");
+    return partes.join(" · ");
+  }
+  function nomeBomba(b) { return `Bomba ${esc(String(b.tipo).toLowerCase())}` + (vazio(b.obs) ? "" : ` · ${esc(b.obs)}`); }
+
+  function quadroValorTotal(p) {
+    if (!quadroLigado(p)) return "";
+    const vol = volumeTotal(p), t = totais(p), linhas = linhasBomba(p);
+    let corpo = itensValidos(p).map((i, n) => `<tr><td class="esq">Item ${n + 1} · ${descricaoConcreto(i)}</td><td>${m3(i.volume)}</td>`
+      + `<td>${reais(i.preco)}</td><td class="valor">${reais((numero(i.volume) || 0) * (numero(i.preco) || 0))}</td></tr>`).join("");
+    corpo += `<tr><td colspan="3" class="sub-r">Total do concreto</td><td class="sub-v">${reais(t.concreto) || "R$ 0,00"}</td></tr>`;
+    let opcional = false, minima = false;
+    for (const b of linhas) {
+      const v = valorBomba(b, vol), soma = somaNoTotal(b);
+      if (!soma) opcional = true;
+      const fechado = v.minima && numero(b.preco_m3) === null;
+      if (v.minima && !fechado) minima = true;
+      corpo += `<tr><td class="esq">${nomeBomba(b)}</td><td>${fechado && numero(b.volume) === null ? "—" : m3(v.vol)}</td>`
+        + `<td>${fechado ? "Valor fechado" : v.minima ? "Taxa mínima" + (vazio(b.vol_min) ? "" : ` (até ${m3(b.vol_min)} m³)`) : reais(b.preco_m3)}</td>`
+        + `<td class="valor${soma ? "" : " opc"}">${reais(v.valor) || "R$ 0,00"}${soma ? "" : " *"}</td></tr>`;
+    }
+    if (linhas.length) corpo += `<tr><td colspan="3" class="sub-r">Total do bombeamento</td><td class="sub-v">${reais(t.bomba) || "R$ 0,00"}</td></tr>`;
+    corpo += `<tr><td colspan="3" class="total-r" style="text-align:right">Total geral</td><td class="total-v">${reais(t.geral) || "R$ 0,00"}</td></tr>`;
+    const notas = ["Valores estimados pelo volume desta proposta: o faturamento considera o volume efetivamente entregue e bombeado."];
+    if (minima) notas.push("Bombeamento abaixo do volume mínimo: cobrada a taxa mínima.");
+    if (opcional) notas.push("* Opcional: não somado no total geral.");
+    return '<div class="sec">Quadro de valor total</div><table class="itens quadro"><thead><tr><th>Descrição</th>'
+      + '<th style="width:12%">Volume (m³)</th><th style="width:17%">Valor / m³</th><th style="width:17%">Valor</th></tr></thead><tbody>'
+      + corpo + `</tbody></table><div class="nota">${notas.join(" ")}</div>`;
+  }
+
   function campo(rotulo, valor) {
     return `<div class="linha"><span class="r">${rotulo}:</span><span class="v">${esc(valor)}</span></div>`;
   }
@@ -159,11 +218,14 @@
   }
 
   function tabelaBombas(p) {
-    const lin = (p.bombas || []).filter(b => !vazio(b.tipo)).map(b => `<tr><td class="tipo">${esc(b.tipo)}</td>`
-      + `<td>${m3(b.volume)}</td><td>${reais(b.preco_m3)}</td><td>${m3(b.vol_min)}</td><td>${reais(b.taxa_min)}</td></tr>`).join("");
+    const linhas = linhasBomba(p), comObs = linhas.some(b => !vazio(b.obs));
+    const lin = linhas.map(b => `<tr><td class="tipo">${esc(b.tipo)}</td>`
+      + `<td>${m3(b.volume)}</td><td>${reais(b.preco_m3)}</td><td>${m3(b.vol_min)}</td><td>${reais(b.taxa_min)}</td>`
+      + (comObs ? `<td class="esq">${esc(b.obs)}</td>` : "") + "</tr>").join("");
     if (!lin) return "";
-    return '<div class="sec">Bombeamento</div><table class="itens"><thead><tr><th style="width:28%">Tipo</th>'
-      + "<th>Volume (m³)</th><th>Valor / m³</th><th>Volume taxa mínima (m³)</th><th>Taxa mínima</th></tr></thead><tbody>"
+    return `<div class="sec">Bombeamento</div><table class="itens"><thead><tr><th style="width:${comObs ? 16 : 28}%">Tipo</th>`
+      + "<th>Volume (m³)</th><th>Valor / m³</th><th>Volume taxa mínima (m³)</th><th>Taxa mínima</th>"
+      + (comObs ? '<th style="width:24%">Observação</th>' : "") + "</tr></thead><tbody>"
       + lin + "</tbody></table>";
   }
 
@@ -246,7 +308,7 @@
         + pagamento(p) + observacoes(p) + `<div style="margin-top:6mm">${oferta(p)}</div>`;
     } else {
       corpo = '<div class="sec">Concreto · valores e características</div>' + tabelaConcreto(p) + tabelaBombas(p)
-        + observacoes(p)
+        + quadroValorTotal(p) + observacoes(p)
         + `<div class="lado"><div>${pagamento(p)}</div><div>${oferta(p)}</div></div>`
         + condicoes(p);
     }
@@ -257,5 +319,5 @@
       + `<div class="rodape">${RODAPE}</div></body></html>`;
   }
 
-  raiz.PropostaPDF = {html, total, volumeTotal, estabilizacao, numero, reais, ehContrapiso, validaAte, dataCurta};
+  raiz.PropostaPDF = {html, total, volumeTotal, totais, totalGeral, valorBomba, quadroLigado, estabilizacao, numero, reais, ehContrapiso, validaAte, dataCurta};
 })(typeof window !== "undefined" ? window : globalThis);
