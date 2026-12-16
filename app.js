@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.15.2";
+const VERSAO_APP = "0.16.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -323,6 +323,7 @@ function mostrarAba(nome) {
   if (nome === "propostas") montarPropostas();
   if (nome === "painel") montarPainel();
   if (nome === "glista") montarListaGerente();
+  if (nome === "carteira") montarCarteira();
 }
 function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
@@ -345,6 +346,7 @@ async function recarregar() {
   if (abaAtual === "propostas") montarPropostas();
   if (abaAtual === "painel") montarPainel();
   if (abaAtual === "glista") montarListaGerente();
+  if (abaAtual === "carteira") montarCarteira();
   if (modoGerente && gAberta) montarFichaGerente();
   // Com login: o que mudou vai sozinho para o gerente alguns segundos depois.
   if (conectado() && !sincronizando && (pacote().length || propostasPendentes().length))
@@ -677,7 +679,8 @@ function montarFiltros() {
     .concat(prospeccoes.some(deOutro) && !modoGerente ? [`<span class="chip${verOutros ? " on" : ""}" onclick="verOutros=!verOutros; desenharMapa(false)">👥 Dos outros</span>`] : [])
     .concat(prospeccoes.some(p => parada(p) === "some") ? [`<span class="chip${verParadas ? " on" : ""}" onclick="verParadas=!verParadas; desenharMapa(false)">💤 Paradas (${prospeccoes.filter(p => parada(p) === "some").length})</span>`] : [])
     .concat(filiais().length ? [`<span class="chip${verFiliais ? " on" : ""}" onclick="ligarFiliais('filiais')"><span class="filial-a mini">A</span>Filiais</span>`,
-      `<span class="chip${verAlcance ? " on" : ""}" onclick="ligarFiliais('alcance')">◌ Alcance ${param("filial_alcance_km")} km</span>`] : []);
+      `<span class="chip${verAlcance ? " on" : ""}" onclick="ligarFiliais('alcance')">◌ Alcance ${param("filial_alcance_km")} km</span>`] : [])
+    .concat(chipCarteira() ? [chipCarteira()] : []);
   document.getElementById("filtros").innerHTML = (modoGerente ? gChipsMapa() + '<span class="g-sep"></span>' : "") + chips.join("");
 }
 function filtrarEtapa(i) {
@@ -705,13 +708,14 @@ function desenharMapa(reenquadrar) {
   if (!mapa || !cartao) return;
   montarFiltros();
   desenharFiliais();
+  desenharCarteira(mapa);
   grupoObras.clearLayers(); marcadores = [];
   const comGPS = prospeccoes.filter(p => p.latitude != null);
   comGPS.filter(passa).forEach(p => {
     const m = L.marker([p.latitude, p.longitude], {icon: icone(p)}).bindPopup(() => popup(p), {maxWidth: 290});
     grupoObras.addLayer(m); marcadores.push({p, m});
   });
-  document.getElementById("mapa-vazio").hidden = comGPS.length > 0;
+  document.getElementById("mapa-vazio").hidden = comGPS.length > 0 || (verCarteira && pinosCarteira().length > 0);
   const semGPS = prospeccoes.length - comGPS.length;
   const outras = prospeccoes.filter(deOutro).length;
   if (modoGerente) document.getElementById("contagem").textContent = `${marcadores.length} no mapa · ${prospeccoes.length} obras de todos` +

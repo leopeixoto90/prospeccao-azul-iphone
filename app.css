@@ -304,3 +304,42 @@ body.gerente .abas button { font-size: 14px; padding: 12px 2px; }
 .bolinha.mini { width: 10px; height: 10px; box-shadow: 0 0 0 3px var(--anel, #10233A); }
 #g-f-corpo a.botao { text-decoration: none; color: var(--azul); text-align: center; font-weight: 700; }
 
+
+/* ═══════════ Carteira (16/12/2026): losango no mapa e aba 💼 Carteira (carteira.js) */
+.losango { display: inline-block; width: 13px; height: 13px; transform: rotate(45deg); border: 2px solid #FFF;
+  box-shadow: 0 0 0 2.5px var(--anel, #10233A), 0 1px 3px rgba(16, 35, 58, .4); margin: 3px; }
+.losango.argamassa { background: #E8891B; } .losango.concreto { background: #1E4FA8; }
+.losango.os-dois { background: linear-gradient(135deg, #E8891B 50%, #1E4FA8 50%); }
+.losango.pequeno { width: 9px; height: 9px; border-width: 1px; box-shadow: none; margin: 0 6px 0 2px; }
+.losango.mini { width: 10px; height: 10px; border-width: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); margin: 0 7px 0 2px; }
+.cart-pop { border-top: 1px solid #E5EAF0; padding: 6px 0; }
+.cart-produtos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cart-produto { border: 2px solid transparent; border-radius: 14px; padding: 12px; display: flex; flex-direction: column;
+  align-items: flex-start; gap: 2px; cursor: pointer; text-align: left; font: inherit; }
+.cart-produto.concreto { background: #E4ECFA; color: #1E4FA8; }
+.cart-produto.argamassa { background: #FDEBD3; color: #9A4F06; }
+.cart-produto.on.concreto { border-color: #1E4FA8; } .cart-produto.on.argamassa { border-color: #E8891B; }
+.cart-produto .nome { font-weight: 800; font-size: 13px; letter-spacing: .04em; }
+.cart-produto .saldo { font-weight: 800; font-size: 20px; color: #10233A; }
+.cart-produto .obras { font-size: 12px; opacity: .8; }
+.cart-cliente { display: flex; flex-direction: column; gap: 6px; border-radius: 14px; padding: 8px; }
+.cart-cliente.concreto { background: #F1F5FD; } .cart-cliente.argamassa { background: #FEF6EC; }
+.cart-cli-nome { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; color: #3B4A5C; padding: 2px 4px; }
+.cart-sem-local { color: #B45309; font-size: 13px; margin-top: 4px; }
+.cart-cabeca.concreto { background: #E4ECFA; border-color: #C5D5F2; } .cart-cabeca.argamassa { background: #FDEBD3; border-color: #F6CF9C; }
+.cart-etiqueta { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .05em; padding: 2px 10px; border-radius: 999px;
+  color: #FFF; margin: 6px 0; align-self: flex-start; }
+.cart-etiqueta.concreto { background: #1E4FA8; } .cart-etiqueta.argamassa { background: #E8891B; }
+.cart-saldo { font-size: 28px; font-weight: 800; color: #10233A; }
+.cart-meses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.cart-meses div { background: #F4F6F9; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; }
+.cart-meses span { font-size: 12px; color: var(--suave); text-transform: uppercase; }
+.cart-botoes { display: flex; flex-direction: column; gap: 10px; }
+.cart-botoes .botao { text-align: center; text-decoration: none; font-size: 16px; }
+body.gerente .abas button[data-aba="carteira"] { display: none; }
+.abas button { font-size: 13px; padding: 12px 2px; }
+@media (max-width: 380px) { .abas button { font-size: 11.5px; } }
+.suave.pequeno, .cart-botoes .pequeno { font-size: 13px; }
+.cart-cliente .titulo b, .cart-cli-nome b { white-space: nowrap; }
+.cart-pop-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cart-pop-linha .botao { min-height: 30px; padding: 3px 12px; }

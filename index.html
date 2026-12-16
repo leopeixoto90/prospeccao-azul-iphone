@@ -53,6 +53,7 @@
     <button data-aba="mapa" onclick="mostrarAba('mapa')">🗺️ Mapa</button>
     <button data-aba="lista" onclick="mostrarAba('lista')">📋 Lista</button>
     <button data-aba="propostas" onclick="mostrarAba('propostas')">📄 Propostas</button>
+    <button data-aba="carteira" onclick="mostrarAba('carteira')">💼 Carteira</button>
   </nav>
 
   <!-- ABA PROSPECÇÃO (A2) -->
@@ -170,6 +171,15 @@
     </div>
   </section>
 
+  <!-- ABA CARTEIRA (16/12/2026): só consulta; Ir até a obra; 📍 Estou na obra (carteira.js) -->
+  <section class="vista" id="vista-carteira">
+    <div class="form">
+      <div class="cart-produtos" id="cart-produtos"></div>
+      <input class="campo" id="cart-busca" placeholder="🔎 Buscar obra, cliente ou bairro" oninput="montarCarteira()" autocomplete="off">
+      <div id="cart-lista" class="itens"></div>
+    </div>
+  </section>
+
   <!-- ABA PROPOSTAS (01/12/2026): criar proposta sem obra e as feitas no celular -->
   <section class="vista" id="vista-propostas">
     <div class="form">
@@ -184,6 +194,12 @@
 <section class="tela-cheia" id="g-ficha">
   <div class="lista-topo"><span id="g-f-titulo">Obra</span><button class="botao pequeno" onclick="fecharFichaGerente()">✕ Fechar</button></div>
   <div class="form rolar" id="g-f-corpo"></div>
+</section>
+
+<!-- CARTEIRA: ficha da obra (só consulta) -->
+<section class="tela-cheia" id="cart-ficha">
+  <div class="lista-topo"><span id="cart-f-titulo">Obra de carteira</span><button class="botao pequeno" onclick="fecharObraCarteira()">✕ Fechar</button></div>
+  <div class="form rolar" id="cart-f-corpo"></div>
 </section>
 
 <!-- FICHA DA OBRA: completar depois (tipo, volume, contatos, proposta, perdida) -->
@@ -371,5 +387,6 @@
 <script src="proposta_pdf.js"></script>
 <script src="propostas.js"></script>
 <script src="gerente.js"></script>
+<script src="carteira.js"></script>
 </body>
 </html>
