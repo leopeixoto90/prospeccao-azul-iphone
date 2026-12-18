@@ -175,6 +175,7 @@
   <section class="vista" id="vista-carteira">
     <div class="form">
       <div class="cart-produtos" id="cart-produtos"></div>
+      <select class="campo so-gerente" id="cart-vendedor" onchange="cartEscolhido=false; montarCarteira()" aria-label="Vendedor"></select>
       <input class="campo" id="cart-busca" placeholder="🔎 Buscar obra, cliente ou bairro" oninput="montarCarteira()" autocomplete="off">
       <div id="cart-lista" class="itens"></div>
     </div>

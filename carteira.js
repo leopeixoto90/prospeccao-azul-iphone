@@ -63,11 +63,21 @@ function popupCarteira(g) {
   return h;
 }
 
-// ─────────────────────────────── Aba 💼 Carteira (só no celular)
+// ─────────────────────────────── Aba 💼 Carteira (só no celular; gerente vê a de todos)
 function montarCarteira() {
   const caixa = document.getElementById("cart-lista");
   if (!caixa) return;
-  const obras = carteiraObras();
+  let obras = carteiraObras();
+  // Gerente (18/12/2026): carteira de todos os vendedores, com filtro por vendedor.
+  const selVend = document.getElementById("cart-vendedor");
+  if (selVend && typeof modoGerente !== "undefined" && modoGerente) {
+    const nomes = [...new Set(obras.map(o => o.vendedor).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const atual = nomes.includes(selVend.value) ? selVend.value : "";
+    selVend.innerHTML = `<option value="">Todos os vendedores (${obras.length} obras)</option>` +
+      nomes.map(n => `<option value="${esc(n)}">${esc(n)} (${obras.filter(o => o.vendedor === n).length})</option>`).join("");
+    selVend.value = atual;
+    if (atual) obras = obras.filter(o => o.vendedor === atual);
+  }
   const total = p => obras.filter(o => o.produto === p).reduce((s, o) => s + (o.saldo || 0), 0);
   const conta = p => obras.filter(o => o.produto === p).length;
   // Abre no produto com mais obras (o vendedor de argamassa cai direto na argamassa).
