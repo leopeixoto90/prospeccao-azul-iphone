@@ -101,7 +101,7 @@ function montarPainel() {
     `<div class="g-tile toque amarelo" onclick="gAbrirLista('recados')"><span class="rotulo">★ Recados</span><span class="g-num">${esperando + feitos}</span>` +
       `<span><b class="g-esperando">${esperando} esperando</b> · <b class="g-feito">${feitos} feito${feitos === 1 ? "" : "s"} ✓</b></span></div>` +
     `<div class="g-tile toque" onclick="gAbrirLista('paradas')"><span class="rotulo">! Paradas</span><span class="g-num">${paradas}</span><span class="suave">${param("paradas_aviso_dias")}+ dias sem atualizar</span></div>` +
-    `</div>` +
+    `</div>` + gTileRecadosV() +
     `<div class="cartao"><div class="rotulo">Por vendedor</div>${linhas}</div>` +
     `<div class="cartao toque" onclick="gVerPropostas()"><div class="rotulo">📄 Propostas valendo</div>` +
       `<div class="linha"><b style="font-size:20px">${props.length}</b><span class="suave">${vencem ? `· ${vencem} vence${vencem === 1 ? "" : "m"} em até 7 dias` : ""}</span><span style="margin-left:auto;color:var(--azul);font-weight:700">ver ›</span></div></div>` +
@@ -270,3 +270,51 @@ function gEnviarRecado() {
   gChamarRecado({codigo: gAberta, texto}, "★ Recado enviado. Chega no celular do vendedor na próxima sincronização.");
 }
 function gTirarRecado() { gChamarRecado({codigo: gAberta, tirar: true}, "★ tirada."); }
+
+// ─────────────────────────────────────────────── ✉ Recados dos vendedores para o gerente (21/12/2026)
+// O cartão do gerente traz gerencia.recados_vendedores: os novos e os últimos respondidos.
+// Responder e "visto" vão direto para o servidor (precisa de internet), como o ★ recado.
+function gRecadosV() { return gerencia().recados_vendedores || []; }
+function gTileRecadosV() {
+  const lista = gRecadosV(), sem = lista.filter(r => !r.resposta).length, novos = lista.filter(r => r.novo).length;
+  return `<div class="cartao toque" onclick="gAbrirRecadosV()"><div class="rotulo">✉ Recados dos vendedores</div>` +
+    `<div class="linha"><b style="font-size:20px">${sem}</b><span class="suave">sem resposta${novos ? ` · <b style="color:#A52828">${novos} novo${novos === 1 ? "" : "s"}</b>` : ""}</span>` +
+    `<span style="margin-left:auto;color:var(--azul);font-weight:700">ver ›</span></div></div>`;
+}
+function gItemRecadoV(r) {
+  return `<div class="rv-item${r.resposta ? " respondido" : ""}"><div class="rv-cabeca"><b>${esc(r.vendedor || "?")}</b> · ${esc(r.assunto_nome || "")}` +
+    `${r.urgente ? ' <span class="rv-urgente">URGENTE</span>' : ""}${r.novo ? ' <span class="rv-urgente" style="background:var(--azul)">NOVO</span>' : ""}<span class="suave">${esc(rvHora(r.criado_em))}</span></div>` +
+    (r.ref_nome ? `<div class="suave">${r.tipo === "obra" ? "💼 " : "📍 "}${esc(r.ref_nome)}</div>` : "") + `<div>${esc(r.texto)}</div>` +
+    (r.resposta ? `<div class="rv-resposta"><b>↩ ${esc(r.respondido_por || "")}</b> <span class="suave">${esc(rvHora(r.respondido_em))}</span><div>${esc(r.resposta)}</div></div>`
+      : `<div class="linha"><button class="botao pequeno principal" onclick="fecharJanela('janela'); gResponderRecadoV('${esc(r.codigo)}')">↩ Responder</button>` +
+        (r.novo ? `<button class="botao pequeno" onclick="fecharJanela('janela'); gChamarRecadoV({codigo: '${esc(r.codigo)}', visto: true}, 'Marcado como visto ✓')">✓ Visto</button>` : "") + `</div>`) + `</div>`;
+}
+function gAbrirRecadosV() {
+  const lista = gRecadosV();
+  perguntar("✉ Recados dos vendedores", lista.length ? "" : "Nenhum recado dos vendedores.", [{texto: "Fechar"}],
+    lista.length ? `<div class="rv-lista">${lista.map(gItemRecadoV).join("")}</div>` : "");
+}
+function gResponderRecadoV(codigo, rascunho) {
+  const r = gRecadosV().find(x => x.codigo === codigo);
+  if (!r) return;
+  perguntar(`↩ Responder ${r.vendedor || ""}`, r.texto, [
+    {texto: "↩ Mandar resposta", classe: "principal", acao: () => {
+      const t = (document.getElementById("g-rv-resposta").value || "").trim();
+      if (!t) { aviso("Escreva a resposta.", true); gResponderRecadoV(codigo); return; }
+      gChamarRecadoV({codigo, resposta: t}, "Resposta mandada ✓", t);
+    }}, {texto: "Cancelar", acao: gAbrirRecadosV}],
+    `<textarea class="campo" id="g-rv-resposta" rows="4" maxlength="600" placeholder="A resposta volta para o vendedor no app e no computador">${esc(rascunho || "")}</textarea>`);
+}
+async function gChamarRecadoV(corpo, ok, rascunho) {
+  if (!conectado()) { perguntar("Precisa entrar", "Para responder, entre de novo com o seu login.", [{texto: "🔑 Entrar", classe: "principal", acao: () => abrirLogin()}, {texto: "Fechar"}]); return; }
+  try {
+    const d = await chamarServidor("recado-vendedor", corpo, nuvem.token);
+    cartao.gerencia = cartao.gerencia || {recados: {}, propostas: []};
+    cartao.gerencia.recados_vendedores = d.recados_vendedores || [];
+    aviso(ok);
+    montarPainel();
+  } catch (e) {
+    perguntar("Não deu para mandar", e.semRede ? "Sem internet agora. Tente de novo quando tiver sinal." : e.message, [
+      ...(corpo.resposta ? [{texto: "Tentar de novo", classe: "principal", acao: () => gResponderRecadoV(corpo.codigo, rascunho)}] : []), {texto: "Entendi"}]);
+  }
+}

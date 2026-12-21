@@ -132,7 +132,7 @@ function abrirObraCarteira(id) {
       `<button class="botao" onclick="verObraCarteiraNoMapa(${o.id})">🗺️ Ver no mapa</button>` : "") +
     (minha && !o.local_exato ? `<button class="botao ok" id="cart-estou" onclick="estouNaObra(${o.id})">📍 Estou na obra</button>` +
       `<div class="suave pequeno">Na obra, toque para gravar a localização certa pelo GPS do celular.</div>` : "") +
-    `</div><div class="suave pequeno" style="text-align:center">Só consulta. Saldo e previsão você muda no site, no computador.</div>`;
+    `</div>` + rvBlocoObraCarteira(o, minha) + `<div class="suave pequeno" style="text-align:center">Só consulta. Saldo e previsão você muda no site, no computador.</div>`;
   document.getElementById("cart-ficha").classList.add("ver");
 }
 function fecharObraCarteira() { cartAberta = null; document.getElementById("cart-ficha").classList.remove("ver"); }

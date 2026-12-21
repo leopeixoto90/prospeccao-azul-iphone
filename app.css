@@ -345,3 +345,16 @@ body.gerente .abas button[data-aba="carteira"] { order: 5; }
 .cart-cliente .titulo b, .cart-cli-nome b { white-space: nowrap; }
 .cart-pop-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cart-pop-linha .botao { min-height: 30px; padding: 3px 12px; }
+
+/* ✉ Recado do vendedor para o gerente e 🗑 proposta (recados.js, 21/12/2026) */
+.rv-form { display: flex; flex-direction: column; gap: 8px; text-align: left; margin-top: 6px; }
+.rv-urgente-caixa { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #A52828; }
+.rv-urgente-caixa input { width: 20px; height: 20px; }
+.rv-lista { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; text-align: left; }
+.rv-item { border: 1px solid #E2E8F0; border-left: 4px solid #94A3B8; border-radius: 8px; padding: 8px 10px; background: #FFF; display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.rv-item.respondido { border-left-color: #2E7D5B; }
+.rv-cabeca { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.rv-cabeca .suave { margin-left: auto; font-size: 12px; }
+.rv-urgente { background: #A52828; color: #FFF; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; }
+.rv-estado { font-size: 12px; color: #64748B; }
+.rv-resposta { background: #E8F5EE; border-radius: 6px; padding: 6px 8px; margin-top: 3px; }

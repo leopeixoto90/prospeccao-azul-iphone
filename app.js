@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.20.1";
+const VERSAO_APP = "0.21.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -309,6 +309,7 @@ function abrirMenu() {
     // Com login, o computador é o próprio site (entra com o mesmo login): não precisa de arquivo.
     ...(conectado() ? [] : [{texto: "💻 Gerar arquivo para o computador", acao: gerarCopia}]),
     ...(sobras ? [{texto: `🧹 Apagar obras do cartão antigo (${sobras})`, acao: limparSobras}] : []),
+    ...rvBotoesDoMenu(),
     ...botoesDoLogin(),
     {texto: "Fechar"}],
     `<div class="linha"><span class="bolinha" style="background:#FFF;--anel:${esc(corVendedor())}"></span><span class="suave">Sua cor no mapa do gerente</span></div>`);
@@ -342,7 +343,7 @@ function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
   const selo = document.getElementById("selo");
   if (!nuvem) { const copia = document.getElementById("btn-copia"); if (copia) copia.hidden = false; }
-  if (nuvem) { seloDaNuvem(selo, pend.length + props); return; }
+  if (nuvem) { seloDaNuvem(selo, pend.length + props + rvQuantosPendentes()); return; }
   selo.textContent = pend.length || props ? `${pend.length + props} para exportar` : "tudo exportado ✓";
   const dias = param("exportar_aviso_dias");
   const velha = pend.some(p => (Date.now() - new Date(p.atualizado_em.replace(" ", "T")).getTime()) / 86400000 >= dias);
@@ -1505,6 +1506,7 @@ async function entrarComLogin() {
   }
   usarCartao(novo, {
     depois: async () => {
+      rvReceber(d.recados_gerente);
       await juntarPropostas(d.propostas, d.propostas_lixeira); await recarregar();
       nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo();
       if (novo.gerencia) perguntar("Pronto, você entrou ✓", `Olá, ${novo.vendedor.nome}! Este é o modo gerente: no 📊 Painel e na 📋 Lista você acompanha as obras de todos os vendedores, ` +
@@ -1541,7 +1543,8 @@ async function sincronizar(manual) {
   try {
     const itens = pacote(), props = propostasPendentes();
     const envio = itens.length || props.length ? arquivoDeEnvio(itens) : null;
-    const d = await chamarServidor("sincronizar", {envio, app: VERSAO_APP}, nuvem.token);
+    const extras = modoGerente ? {} : rvExtras();
+    const d = await chamarServidor("sincronizar", Object.assign({envio, app: VERSAO_APP}, extras), nuvem.token);
     if (envio) await marcarExportados(itens, envio.propostas, {quando: envio.gerado_em, quieto: true});
     const novo = d.cartao;
     if (validarCartao(novo) || novo.vendedor.codigo !== cartao.vendedor.codigo) {
@@ -1551,8 +1554,10 @@ async function sincronizar(manual) {
       return;
     }
     const antes = new Map(locais.map(p => [p.codigo, p.recado_id || null]));
+    const respostas = rvDepoisDoEnvio(extras, d.recados_gerente);
     await juntarPropostas(d.propostas, d.propostas_lixeira);
     await aplicarCartao(novo, {silencioso: true});
+    rvAtualizarFicha();
     nuvem.ultima = agoraTexto(); nuvem.erro = null;
     await gravarNuvem();
     const recadosNovos = (novo.mapa.prospeccoes || []).filter(p => p.prioridade && p.recado_id &&
@@ -1560,6 +1565,8 @@ async function sincronizar(manual) {
     if (recadosNovos) {
       msg = () => perguntar("⭐ Recado novo do gerente", `${recadosNovos} obra${recadosNovos === 1 ? "" : "s"} com recado do gerente: estão no topo da Lista. Abra a obra e toque em “✓ Feito” quando resolver.`, [
         {texto: "⭐ Ver os recados", classe: "principal", acao: () => mostrarAba("lista")}, {texto: "Depois"}]);
+    } else if (respostas) {
+      msg = () => rvAvisarRespostas(respostas);
     } else if (manual) {
       const n = envio ? itens.length : 0, np = envio ? envio.propostas.length : 0;
       msg = () => aviso(envio ? `${n ? `${n} prospecç${n === 1 ? "ão" : "ões"}` : ""}${n && np ? " e " : ""}${np ? `${np} proposta${np === 1 ? "" : "s"}` : ""} no gerente ✓`
@@ -1949,6 +1956,10 @@ const PH = {
   novoCodigo: () => codigo(),
   obras: () => prospeccoes,
   podeNaFicha: () => !!(ficha && !deOutro(ficha)),
+  // ✉ Recado ao gerente e 🗑 proposta (recados.js): só com login, e não no modo gerente.
+  podeRecado: () => !!nuvem && !modoGerente,
+  agendar() { atualizarSelo(); if (conectado()) agendarSincronizar(800); },
+  async tirarProposta(cod) { await tx("propostas", "readwrite", s => s.delete(cod)); await carregarPropostas(); if (abaAtual === "propostas") montarPropostas(); },
   gravarProposta: guardarProposta,
   async depois() { await recarregar(); },
   async obraDaProposta(form, p, agora, mud) {

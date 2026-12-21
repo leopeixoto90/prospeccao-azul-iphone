@@ -56,8 +56,10 @@ function avisarDesaprovada(p) {
 // e as da lixeira saem. Devolve {novas: [...], mudadas: [...], tirar: [códigos]} para o app/site gravar.
 function propostasDoServidor(locais, lista, lixeira) {
   const novas = [], mudadas = [], tirar = [];
+  // 🗑 As que o vendedor jogou na lixeira e ainda esperam internet não voltam (21/12/2026).
+  const esperando = typeof rvLixeiraEsperando === "function" ? rvLixeiraEsperando() : new Set();
   for (const p of lista || []) {
-    if (!p || !p.codigo) continue;
+    if (!p || !p.codigo || esperando.has(p.codigo)) continue;
     const atual = locais.find(x => x.codigo === p.codigo);
     if (!atual) { novas.push(p); continue; }
     if ((atual.decisao || null) !== (p.decisao || null)) {
@@ -86,7 +88,9 @@ function montarPropostas() {
       (fora ? '<div style="color:#A52828"><b>✕ Desaprovada pelo gerente:</b> não pode ser mandada ao cliente.</div>' : "") +
       `<div class="linha"><button class="botao pequeno" onclick="verProposta('${p.codigo}')">👁️ Ver</button>` +
       (fora ? "" : `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button>` +
-      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}', true)">🖼️ Imagem</button>`) + "</div></div>";
+      `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}', true)">🖼️ Imagem</button>`) +
+      (PH.podeRecado() || !p.exportado_em ? `<button class="botao pequeno perigo" style="margin-left:auto" onclick="rvLixeiraProposta('${p.codigo}')" aria-label="Jogar a proposta ${esc(p.numero)} na lixeira" title="Jogar na lixeira">🗑</button>` : "") +
+      "</div></div>";
   }).join("") : '<div class="suave" style="text-align:center;padding:24px">Nenhuma proposta ainda.<br>Toque em <b>＋ Criar nova proposta</b> ou abra uma obra na Lista e toque em <b>📄 Fazer proposta</b>.</div>';
 }
 function vencida(p) {
@@ -568,4 +572,5 @@ function montarPropostasDaFicha() {
     `<div class="entre"><div><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} ${seloDecisao(p)}<div class="suave">${PropostaPDF.dataCurta(p.data).slice(0, 5)} · ${fmtVolume(PropostaPDF.volumeTotal(p))} m³ · ${dinheiro(PropostaPDF.totalGeral(p))} · ${vencida(p) ? "vencida" : "vale até " + PropostaPDF.validaAte(p.data, p.validade_dias).slice(0, 5)}</div></div>` +
     `<button class="botao pequeno" onclick="verProposta('${p.codigo}')" aria-label="Ver a proposta ${esc(p.numero)}">👁️</button></div>`).join("") +
     (PH.podeNaFicha() ? '<button class="botao principal" onclick="fazerPropostaDaObra()">📄 Fazer proposta</button>' : (desta.length ? "" : '<div class="dica">Nenhuma proposta.</div>'));
+  montarRecadosDaFicha(ficha);
 }
