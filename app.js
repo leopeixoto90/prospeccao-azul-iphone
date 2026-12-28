@@ -305,9 +305,9 @@ function abrirMenu() {
   const v = cartao.vendedor, sobras = sobrasCartaoAntigo().length;
   perguntar("Azul Comercial 360", `Vendedor: ${v.nome} (${v.codigo})${cartao.mapa_mestre ? "\n🗺 Mapa mestre: vê as obras de todos" : ""}\n${textoDoLogin()}App versão ${VERSAO_APP}`, [
     ...(conectado() ? [{texto: "🔄 Sincronizar agora", classe: "principal", acao: () => sincronizar(true)}] : []),
-    {texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: conectado() ? "" : "principal", acao: escolherCartao},
-    // Com login, o computador é o próprio site (entra com o mesmo login): não precisa de arquivo.
-    ...(conectado() ? [] : [{texto: "💻 Gerar arquivo para o computador", acao: gerarCopia}]),
+    // Com login, o mapa vem pela internet e o computador é o próprio site: não precisa de arquivo (28/12/2026).
+    ...(conectado() ? [] : [{texto: "📂 Abrir cartão, mapa ou arquivo do computador", classe: "principal", acao: escolherCartao},
+                            {texto: "💻 Gerar arquivo para o computador", acao: gerarCopia}]),
     ...(sobras ? [{texto: `🧹 Apagar obras do cartão antigo (${sobras})`, acao: limparSobras}] : []),
     ...rvBotoesDoMenu(),
     ...botoesDoLogin(),
