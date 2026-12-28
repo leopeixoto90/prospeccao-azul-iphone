@@ -11,7 +11,22 @@ function rvChave(qual) { return `rv_${qual}_${cartao && cartao.vendedor ? cartao
 function rvLer(qual, padrao) {
   try { const v = JSON.parse(localStorage.getItem(rvChave(qual)) || "null"); return v == null ? padrao : v; } catch (e) { return padrao; }
 }
-function rvGuardar(qual, valor) { try { localStorage.setItem(rvChave(qual), JSON.stringify(valor)); } catch (e) { /* sem espaço */ } }
+function rvGuardar(qual, valor) {
+  try { localStorage.setItem(rvChave(qual), JSON.stringify(valor)); } catch (e) { /* sem espaço */ }
+  // Cópia no banco do aparelho (28/12/2026): o iPhone apaga o localStorage com mais facilidade.
+  try { if (typeof gravarConfig === "function" && typeof db !== "undefined" && db) gravarConfig(rvChave(qual), valor).catch(() => {}); } catch (e) {}
+}
+// Ao abrir: se o localStorage foi apagado, volta o que estava guardado no banco do aparelho.
+async function rvRestaurar() {
+  if (typeof lerConfig !== "function") return;
+  for (const qual of ["pendentes", "lista", "avisadas", "lidas"]) {
+    try {
+      if (localStorage.getItem(rvChave(qual)) != null) continue;
+      const v = await lerConfig(rvChave(qual));
+      if (v != null) localStorage.setItem(rvChave(qual), JSON.stringify(v));
+    } catch (e) { /* segue */ }
+  }
+}
 function rvPendentes() {
   const o = rvLer("pendentes", {});
   return {recados: Array.isArray(o.recados) ? o.recados : [], propostas_lixeira: Array.isArray(o.propostas_lixeira) ? o.propostas_lixeira : []};

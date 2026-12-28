@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.23.1";
+const VERSAO_APP = "0.23.2";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -13,7 +13,7 @@ const TIPO_VOLTA = "prospeccao_azul.volta_do_computador";
 const FORMATO_CARTAO = 1;
 // Se o cartão não trouxer algum parâmetro, vale o mesmo padrão do programa do gerente.
 const PARAM_PADRAO = {raio_duplicidade_m: 50, gps_precisao_m: 30, exportar_aviso_dias: 7,
-  mapa_raios_m: [200, 500, 1000, 4000], mapa_raio_padrao_m: 500, local_ajuste_m: 150,
+  mapa_raios_m: [200, 500, 1000, 4000], mapa_raio_padrao_m: 500, local_ajuste_m: 150, local_ajuste_cidades: "",
   paradas_aviso_dias: 30, paradas_some_dias: 60, filial_alcance_km: 30};
 
 // ═══════════════════════════════════════════════ Melhorias de 23/11/2026
@@ -508,12 +508,14 @@ function sugerir(campo) {
   const t = normal(campo.value), partes = t.split(/\s+/);
   caixa.innerHTML = "";
   if (t.length < 2) { caixa.hidden = true; return; }
-  const nomes = [...new Set(prospeccoes.map(p => (p.construtora || "").trim()).filter(Boolean))];
+  // Nomes da Carteira (como estão no ERP) também (28/12/2026): o nome sai igual e casa com a Curva ABC.
+  const daCarteira = new Set((typeof carteiraObras === "function" ? carteiraObras() : []).map(o => (o.cliente || "").trim()).filter(Boolean));
+  const nomes = [...new Set([...daCarteira, ...prospeccoes.map(p => (p.construtora || "").trim()).filter(Boolean)])];
   const achados = nomes.filter(n => partes.every(p => normal(n).includes(p)))
-    .sort((a, b) => normal(a).indexOf(partes[0]) - normal(b).indexOf(partes[0])).slice(0, 8);
+    .sort((a, b) => normal(a).indexOf(partes[0]) - normal(b).indexOf(partes[0]) || daCarteira.has(b) - daCarteira.has(a)).slice(0, 8);
   achados.forEach(n => {
     const item = document.createElement("div");
-    item.textContent = n;
+    item.textContent = daCarteira.has(n) ? `${n} · 💼 carteira` : n;
     item.addEventListener("pointerdown", e => { e.preventDefault(); campo.value = n; caixa.hidden = true; });
     caixa.appendChild(item);
   });
@@ -570,10 +572,20 @@ function perto(f) {
   const raio = param("raio_duplicidade_m");
   // Só as obras do próprio vendedor (Leonardo, 23/12/2026): a triagem do gerente mostra quando
   // dois vendedores andam na mesma obra.
-  return prospeccoes.filter(p => !deOutro(p) && p.latitude != null)
+  const pelaDistancia = f.latitude == null ? [] : prospeccoes.filter(p => !deOutro(p) && p.latitude != null)
     .map(p => ({p, d: distancia(f.latitude, f.longitude, p.latitude, p.longitude)}))
     .filter(x => x.d <= raio).sort((a, b) => a.d - b.d);
+  if (pelaDistancia.length) return pelaDistancia;
+  // Sem GPS (telefone/indicação) ou nada perto: compara pelo nome da obra (28/12/2026).
+  return mesmoNome(f).map(p => ({p, d: null}));
 }
+function mesmoNome(f) {
+  const obra = normal(f.obra), constr = normal(f.construtora);
+  if (obra.length < 4) return [];
+  return prospeccoes.filter(p => !deOutro(p) && p.codigo !== f.codigo && !p.perdida && parecido(p.obra, f.obra)
+    && (!constr || !normal(p.construtora) || parecido(p.construtora, f.construtora)));
+}
+function ondeEsta(x) { return x.d == null ? "Com o mesmo nome" : `A ${fmtDist(x.d)}`; }
 function conferirPerto(f) {
   const lista = perto(f);
   if (!lista.length) { gravarNova(f); return; }
@@ -582,14 +594,14 @@ function conferirPerto(f) {
   if (deOutro(p)) {
     // Obra de outro vendedor: não dá para atualizar; o gerente vê a parecida na triagem.
     perguntar(`Já tem uma obra de ${nomeDono(p)} aqui perto`,
-      `A ${fmtDist(x.d)}: ${p.obra || p.construtora || "sem nome"}${p.obra && p.construtora ? " · " + p.construtora : ""}\n` +
+      `${ondeEsta(x)}: ${p.obra || p.construtora || "sem nome"}${p.obra && p.construtora ? " · " + p.construtora : ""}\n` +
       `${p.etapa || "sem etapa"} · lançada em ${fmtData(p.criado_em)}\nSe for a mesma obra, não precisa lançar de novo.`, [
         {texto: "Não é a mesma — salvar como nova", classe: "principal", acao: () => gravarNova(f)},
         {texto: "Cancelar"}]);
     return;
   }
-  perguntar("Já tem uma prospecção aqui perto",
-    `A ${fmtDist(x.d)}: ${p.obra || p.construtora || "sem nome"}${p.obra && p.construtora ? " · " + p.construtora : ""}\n` +
+  perguntar(x.d == null ? "Já tem uma prospecção com esse nome" : "Já tem uma prospecção aqui perto",
+    `${ondeEsta(x)}: ${p.obra || p.construtora || "sem nome"}${p.obra && p.construtora ? " · " + p.construtora : ""}\n` +
     `${p.etapa || "sem etapa"} · lançada em ${fmtData(p.criado_em)}` + (lista.length > 1 ? `\n(e mais ${lista.length - 1} perto)` : ""), [
       {texto: "É a mesma — atualizar", classe: "principal", acao: () => atualizarExistente(p, f)},
       {texto: "Não é a mesma — salvar como nova", acao: () => gravarNova(f)},
@@ -897,13 +909,18 @@ function passaFiltroFalta(p) {
   return entraNoFiltro(p) && FALTA_ITENS.some(([k, , teste]) => filtroFalta.has(k) && teste(p));
 }
 function montarLista() {
+  const sel = document.getElementById("l-ordem"); if (sel && sel.value !== ordemLista) sel.value = ordemLista;
   const t = normal(document.getElementById("l-busca").value), partes = t.split(/\s+/).filter(Boolean);
   const botaoFalta = document.getElementById("l-falta-botao");
   botaoFalta.textContent = filtroFalta.size ? `⚙ O que falta (${filtroFalta.size})` : "⚙ O que falta";
   botaoFalta.classList.toggle("filtrando", filtroFalta.size > 0);
   if (!document.getElementById("l-falta").hidden) montarFiltroFalta();
-  const lista = prospeccoes.filter(p => partes.every(x => normal(`${p.obra} ${p.construtora}`).includes(x)) && passaFiltroFalta(p))
-    .sort((a, b) => (deOutro(a) - deOutro(b)) || (recadoPendente(b) - recadoPendente(a)));
+  // Busca ampla (28/12/2026): obra, construtora, bairro, cidade, contatos e observação, sem acento.
+  const texto = p => normal([p.obra, p.construtora, p.bairro, p.cidade, p.observacao, p.etapa,
+    ...(p.contatos || []).map(c => `${c.nome || ""} ${c.cargo || ""} ${c.telefone || ""} ${(c.telefone || "").replace(/\D/g, "")}`)].join(" "));
+  const ord = ORDENS_LISTA[ordemLista] || ORDENS_LISTA.novas;
+  const lista = prospeccoes.filter(p => partes.every(x => texto(p).includes(x)) && passaFiltroFalta(p))
+    .sort((a, b) => (deOutro(a) - deOutro(b)) || ord(a, b));
   const n = locais.filter(pendente).length;
   document.getElementById("btn-exportar").textContent = n ? `📤 Validar e exportar (${n})` : "📤 Validar e exportar";
   const item = p => {
@@ -927,12 +944,47 @@ function montarLista() {
   // 💤 Paradas há muito tempo: num grupo fechado no fim (a não ser que esteja filtrando por elas).
   const filtrandoParadas = filtroFalta.has("parada");
   const normais = lista.filter(p => filtrandoParadas || parada(p) !== "some"), dormindo = lista.filter(p => !filtrandoParadas && parada(p) === "some");
-  document.getElementById("lista").innerHTML = lista.length ? normais.map(item).join("") +
+  // Dois blocos que abrem e fecham (28/12/2026): ★ com recado do gerente no topo, e as demais.
+  const comRecado = normais.filter(p => recadoPendente(p)), demais = normais.filter(p => !recadoPendente(p));
+  const bloco = (chave, titulo, itens) => `<details class="grupo-lista"${blocosLista[chave] !== false ? " open" : ""} ontoggle="blocosLista['${chave}']=this.open; guardarBlocosLista()">` +
+    `<summary>${titulo} (${itens.length})</summary><div class="itens">${itens.map(item).join("")}</div></details>`;
+  document.getElementById("lista").innerHTML = lista.length ?
+    (comRecado.length ? bloco("recado", "⭐ Com recado do gerente", comRecado) + (demais.length ? bloco("demais", "Demais obras", demais) : "")
+      : demais.map(item).join("")) +
     (dormindo.length ? `<details class="grupo-paradas"${listaParadasAberta ? " open" : ""} ontoggle="listaParadasAberta=this.open"><summary>💤 Paradas (${dormindo.length}) <span class="suave">· ${param("paradas_some_dias")}+ dias sem atualizar, saíram do mapa</span></summary>` +
       `<div class="itens">${dormindo.map(item).join("")}</div></details>` : "")
     : `<div class="suave" style="text-align:center;padding:24px">${prospeccoes.length ? (filtroFalta.size ? "Nenhuma obra faltando isso 👍" : "Nada encontrado.") : "Nenhuma prospecção ainda. Lance a primeira na aba Prospecção."}</div>`;
 }
 let listaParadasAberta = false;
+// Ordem da Lista (28/12/2026): as mesmas do gerente + "Mais perto de mim" (GPS na hora de escolher).
+let ordemLista = "novas", meuLugar = null;
+try { ordemLista = localStorage.getItem("ordem_lista") || "novas"; } catch (e) {}
+let blocosLista = {};
+try { blocosLista = JSON.parse(localStorage.getItem("blocos_lista") || "{}"); } catch (e) { blocosLista = {}; }
+function guardarBlocosLista() { try { localStorage.setItem("blocos_lista", JSON.stringify(blocosLista)); } catch (e) {} }
+const ORDENS_LISTA = {
+  novas: (a, b) => (b.criado_em || "").localeCompare(a.criado_em || ""),
+  volume: (a, b) => (Number(b.volume_m3) || 0) - (Number(a.volume_m3) || 0),
+  paradas: (a, b) => (a.atualizado_em || a.criado_em || "").localeCompare(b.atualizado_em || b.criado_em || ""),
+  nome: (a, b) => (a.obra || a.construtora || "").localeCompare(b.obra || b.construtora || "", "pt-BR"),
+  perto: (a, b) => {
+    const eu = meuLugar || meuPonto;
+    if (!eu) return 0;
+    const d = p => p.latitude == null ? Infinity : distancia(eu.lat, eu.lng, p.latitude, p.longitude);
+    return d(a) - d(b);
+  },
+};
+function trocarOrdemLista(v) {
+  ordemLista = ORDENS_LISTA[v] ? v : "novas";
+  try { localStorage.setItem("ordem_lista", ordemLista); } catch (e) {}
+  if (ordemLista === "perto" && navigator.geolocation) {
+    aviso("📍 Pegando sua localização…");
+    navigator.geolocation.getCurrentPosition(pos => {
+      meuLugar = {lat: pos.coords.latitude, lng: pos.coords.longitude}; montarLista();
+    }, () => aviso("Não deu para pegar sua localização. Ligue o GPS e escolha de novo."), {enableHighAccuracy: false, timeout: 15000, maximumAge: 120000});
+  }
+  montarLista();
+}
 
 // ═══════════════════════════════════════════════ Cidade e bairro pela localização
 // 1º pergunta ao mapa do OpenStreetMap (precisa de internet) e procura na lista
@@ -1211,6 +1263,19 @@ async function marcarRecadoFeito() {
   montarRecado();
   aviso("Recado marcado como feito ✓ Vai para o gerente no próximo envio.");
 }
+// 📞 Ligar e 💬 WhatsApp direto do telefone do contato (28/12/2026).
+function digitosFone(tel) { return String(tel || "").replace(/\D/g, ""); }
+function linkWhatsApp(tel) {
+  let d = digitosFone(tel);
+  if (d.length === 10 || d.length === 11) d = "55" + d;   // DDD + número, sem o 55 do Brasil
+  return `https://wa.me/${d}`;
+}
+function botoesFone(tel) {
+  const d = digitosFone(tel);
+  if (d.length < 8) return "";
+  return `<span class="linha fone-botoes"><a class="botao pequeno" href="tel:${esc(d)}" onclick="event.stopPropagation()">📞 Ligar</a>` +
+    `<a class="botao pequeno" href="${esc(linkWhatsApp(tel))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">💬 WhatsApp</a></span>`;
+}
 function montarContatos() {
   const caixa = document.getElementById("f-contatos");
   const cargos = lista("cargos");
@@ -1220,6 +1285,7 @@ function montarContatos() {
       <select class="campo" onchange="ficha.contatos[${i}].cargo=this.value"><option value="">Cargo…</option>${
         [...new Set(cargos.concat(c.cargo ? [c.cargo] : []))].map(x => `<option${x === c.cargo ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>
       <input class="campo" placeholder="Telefone" type="tel" inputmode="tel" value="${esc(c.telefone)}" oninput="ficha.contatos[${i}].telefone=this.value" autocomplete="off">
+      ${botoesFone(c.telefone)}
     </div>`).join("") : '<div class="suave">Nenhum contato ainda.</div>';
 }
 function novoContato() { ficha.contatos.push({nome: "", cargo: "", telefone: ""}); montarContatos(); }
@@ -1712,6 +1778,7 @@ if (NO_IPHONE && "serviceWorker" in navigator && location.protocol === "https:")
     }
     receberArquivoDeFora(); return;
   }
+  if (typeof rvRestaurar === "function") await rvRestaurar();
   await recarregar();
   mostrarApp();
   receberArquivoDeFora();

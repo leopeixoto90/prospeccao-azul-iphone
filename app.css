@@ -228,6 +228,8 @@ textarea.campo { min-height: 96px; resize: vertical; }
 .pino.parada { overflow: visible; }
 .pop .recado.parada { background: #FFEDD5; color: #C2410C; }
 .parada-linha { color: #C2410C; font-weight: 700; font-size: 13px; }
+details.grupo-lista { margin-top: 4px; }
+details.grupo-lista > summary { cursor: pointer; font-weight: 700; padding: 10px 4px; }
 details.grupo-paradas { margin-top: 6px; }
 details.grupo-paradas > summary { cursor: pointer; font-weight: 700; padding: 10px 4px; }
 details.grupo-paradas .itens { opacity: .85; }
@@ -364,3 +366,10 @@ body.gerente .abas button[data-aba="carteira"] { order: 5; }
   border: 0; border-radius: 14px; padding: 14px 16px; background: var(--azul); color: #FFF; font-size: 15px; font-weight: 700;
   box-shadow: 0 6px 20px rgba(16, 35, 58, .35); cursor: pointer; text-align: center; }
 .faixa-atualizacao[hidden] { display: none; }
+
+.fone-botoes { gap: 8px; margin-top: 6px; }
+.fone-botoes .botao { flex: 1; text-align: center; text-decoration: none; }
+details.g-prop { border-top: 1px solid var(--linha, #E4E7EC); padding: 8px 0; }
+details.g-prop:first-child { border-top: 0; }
+details.g-prop > summary { cursor: pointer; list-style: none; }
+.g-prop-corpo { padding: 6px 0 2px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }

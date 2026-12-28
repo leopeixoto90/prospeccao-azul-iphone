@@ -105,17 +105,35 @@ function montarPainel() {
     `<div class="cartao"><div class="rotulo">Por vendedor</div>${linhas}</div>` +
     `<div class="cartao toque" onclick="gVerPropostas()"><div class="rotulo">📄 Propostas valendo</div>` +
       `<div class="linha"><b style="font-size:20px">${props.length}</b><span class="suave">${vencem ? `· ${vencem} vence${vencem === 1 ? "" : "m"} em até 7 dias` : ""}</span><span style="margin-left:auto;color:var(--azul);font-weight:700">ver ›</span></div></div>` +
+    `<div class="cartao" id="g-propostas" hidden></div>` +
     `<button class="botao" onclick="mostrarAba('propostas')">📄 Minhas propostas · ＋ criar proposta</button>` +
     `<div class="dica" style="text-align:center">${nuvem && nuvem.ultima ? `Atualizado ${haQuanto(nuvem.ultima)}. ` : ""}Toque no selo lá em cima para atualizar agora.</div>`;
 }
 function gVerVendedor(cod) { gFiltroVend.clear(); gFiltroVend.add(cod); gRapido = null; mostrarAba("glista"); }
 function gAbrirLista(rapido) { gRapido = rapido; mostrarAba("glista"); }
+// 📄 Propostas valendo (28/12/2026): o básico de cada uma sem abrir o PDF (cliente, local, traços e
+// preços, bombas e preços). Toque numa proposta para abrir o resumo.
 function gVerPropostas() {
   const props = (gerencia().propostas || []).filter(p => !gFiltroVend.size || gFiltroVend.has(p.vendedor_codigo));
-  const linhas = props.slice(0, 40).map(p => `• ${p.numero} · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${p.obra_nome || p.destinatario || "sem obra"}` +
-    ` · ${((cartao.vendedores || []).find(v => v.codigo === p.vendedor_codigo) || {nome: "?"}).nome} · vale até ${(p.valida_ate || "").split("-").reverse().join("/")}`);
-  perguntar("📄 Propostas valendo", linhas.length ? linhas.join("\n") + (props.length > 40 ? `\n… e mais ${props.length - 40}` : "") : "Nenhuma proposta valendo agora.",
-    [{texto: "Fechar", classe: "principal"}]);
+  const caixa = document.getElementById("g-propostas");
+  if (!caixa) return;
+  if (!caixa.hidden) { caixa.hidden = true; return; }
+  const n = v => v == null || v === "" ? "—" : fmtVolume(Number(v));
+  const r$ = v => v == null || v === "" ? "—" : Number(v).toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
+  caixa.innerHTML = props.length ? props.slice(0, 60).map(p => {
+    const r = p.resumo || {}, vend = ((cartao.vendedores || []).find(v => v.codigo === p.vendedor_codigo) || {nome: "?"}).nome;
+    const local = [r.endereco, r.bairro, r.cidade].filter(Boolean).join(" · ");
+    const itens = (r.itens || []).map(i => `<div class="entre"><span>${esc(i.traco || "—")}</span><span>${n(i.volume)} m³ · <b>${r$(i.preco)}</b>/m³</span></div>`).join("");
+    const bombas = (r.bombas || []).map(b => `<div class="entre"><span>🚚 ${esc(b.tipo)}${b.obs ? ` <span class="suave">(${esc(b.obs)})</span>` : ""}</span>` +
+      `<span>${b.preco_m3 ? `<b>${r$(b.preco_m3)}</b>/m³` : ""}${b.taxa_min ? ` · mín. ${r$(b.taxa_min)}${b.vol_min ? ` até ${n(b.vol_min)} m³` : ""}` : ""}</span></div>`).join("");
+    return `<details class="g-prop"><summary><b>${esc(p.numero)}</b> · ${p.tipo === "concreto" ? "Concreto" : "Argamassa"} · ${esc(r.cliente || p.destinatario || "sem cliente")}` +
+      `<div class="suave">${esc(vend)} · vale até ${esc((p.valida_ate || "").split("-").reverse().join("/"))}${p.valor_total ? ` · ${r$(p.valor_total)}` : ""}</div></summary>` +
+      `<div class="g-prop-corpo">${r.obra || p.obra_nome ? `<div>🏗 <b>${esc(r.obra || p.obra_nome)}</b></div>` : ""}${local ? `<div class="suave">📍 ${esc(local)}</div>` : ""}` +
+      (itens ? `<div class="rotulo" style="margin-top:6px">Traços</div>${itens}` : "") +
+      (bombas ? `<div class="rotulo" style="margin-top:6px">Bombas</div>${bombas}` : "") + "</div></details>";
+  }).join("") + (props.length > 60 ? `<div class="suave">… e mais ${props.length - 60}</div>` : "")
+    : '<div class="suave">Nenhuma proposta valendo agora.</div>';
+  caixa.hidden = false;
 }
 
 // ─────────────────────────────────────────────── 📋 Lista de todos
@@ -222,7 +240,8 @@ function montarFichaGerente() {
   const fp = filialDaObra(p);
   if (fp) dados.push(`<span class="suave">${textoDist(fp)} da filial ${esc(fp.f.nome)} (${fp.rota ? "de carro" : "linha reta"})</span>`);
   const contatos = (p.contatos || []).map(c => `<div class="linha">👤 <span>${esc([c.nome, c.cargo].filter(Boolean).join(" · "))}</span>` +
-    (c.telefone ? `<a class="botao pequeno" style="margin-left:auto" href="tel:${esc(String(c.telefone).replace(/[^\d+]/g, ""))}">📞 ${esc(c.telefone)}</a>` : "") + "</div>").join("");
+    (c.telefone ? `<a class="botao pequeno" style="margin-left:auto" href="tel:${esc(String(c.telefone).replace(/[^\d+]/g, ""))}">📞 ${esc(c.telefone)}</a>` +
+      `<a class="botao pequeno" href="${esc(linkWhatsApp(c.telefone))}" target="_blank" rel="noopener">💬</a>` : "") + "</div>").join("");
   const historico = (r && r.itens || []).slice(esp ? 1 : 0).map(i => `<div class="g-hist"><span>${fmtData(i.criado_em).slice(0, 8)} · “${esc(i.texto)}”</span>` +
     (i.feito_em ? `<span class="g-ok">✓ Feito ${fmtData(i.feito_em).slice(0, 8)}${i.resposta ? ` · “${esc(i.resposta)}”` : ""}</span>` :
       `<span class="suave">${i.enviado_em ? `chegou no celular ${fmtData(i.enviado_em).slice(0, 8)}` : "ainda não chegou no celular"}</span>`) + "</div>").join("");
