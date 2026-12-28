@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.22.0";
+const VERSAO_APP = "0.22.1";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -342,7 +342,10 @@ function mostrarAba(nome) {
 function atualizarSelo() {
   const pend = locais.filter(pendente), props = propostasPendentes().length;
   const selo = document.getElementById("selo");
-  if (!nuvem) { const copia = document.getElementById("btn-copia"); if (copia) copia.hidden = false; }
+  if (!nuvem) {
+    const copia = document.getElementById("btn-copia"); if (copia) copia.hidden = false;
+    const exportar = document.getElementById("btn-exportar"); if (exportar) exportar.hidden = false;
+  }
   if (nuvem) { seloDaNuvem(selo, pend.length + props + rvQuantosPendentes()); return; }
   selo.textContent = pend.length || props ? `${pend.length + props} para exportar` : "tudo exportado ✓";
   const dias = param("exportar_aviso_dias");
@@ -1290,6 +1293,8 @@ async function salvarFicha() {
 // ═══════════════════════════════════════════════ Validar e exportar (§2.5)
 function pacote() { return locais.filter(p => pendente(p) && !deOutro(p)).sort((a, b) => (a.atualizado_em || "").localeCompare(b.atualizado_em || "")); }
 function abrirExportar() {
+  // Com login, "exportar" é sincronizar: o arquivo marcava as obras como enviadas sem elas irem ao servidor.
+  if (conectado()) { fecharJanela("exportar"); sincronizar(true); return; }
   const itens = pacote(), props = propostasPendentes();
   const resumo = document.getElementById("e-resumo"), botao = document.getElementById("e-botao");
   const linhaProps = props.length ? `<div class="aviso-fase">📄 ${props.length} proposta${props.length > 1 ? "s" : ""} vai junto: ${props.map(p => esc(p.numero)).join(", ")}</div>` : "";
@@ -1592,6 +1597,9 @@ async function sincronizar(manual) {
 function seloDaNuvem(selo, pendentes) {
   const copia = document.getElementById("btn-copia");
   if (copia) copia.hidden = conectado();
+  // Com login o app manda sozinho: exportar por arquivo tirava as obras da sincronização (28/12/2026).
+  const exportar = document.getElementById("btn-exportar");
+  if (exportar) exportar.hidden = conectado();
   if (sincronizando) { selo.textContent = "🔄 enviando…"; selo.className = "selo nuvem"; return; }
   if (!conectado()) { selo.textContent = "🔑 entrar de novo"; selo.className = "selo vermelho"; return; }
   if (pendentes) {
@@ -1693,7 +1701,9 @@ function excluirDaFicha() {
   const nuncaFoi = p.situacao === "novo" && !p.exportado_em;
   perguntar("Excluir a prospecção?", nuncaFoi
     ? `"${nome}" ainda não foi para o gerente: ela some do celular agora e não tem volta.`
-    : `"${nome}" já foi para o gerente. Ela some do seu celular e, no próximo "Validar e exportar", vai o pedido de exclusão: o gerente confirma no programa.`, [
+    : conectado()
+      ? `"${nome}" já foi para o gerente. Ela some do seu celular e o pedido de exclusão vai sozinho na próxima sincronização: o gerente confirma no site.`
+      : `"${nome}" já foi para o gerente. Ela some do seu celular e, no próximo "Validar e exportar", vai o pedido de exclusão: o gerente confirma no programa.`, [
       {texto: "🗑 Excluir", classe: "perigo", acao: async () => {
         if (nuncaFoi) await tx("prospeccoes", "readwrite", s => s.delete(p.codigo));
         else {
@@ -1704,6 +1714,7 @@ function excluirDaFicha() {
         fecharFicha();
         await recarregar();
         aviso(nuncaFoi ? "Prospecção excluída ✓" : "Excluída ✓ O pedido vai no próximo envio.");
+        if (!nuncaFoi && conectado()) agendarSincronizar(2000);
       }},
       {texto: "Cancelar"}]);
 }
