@@ -55,19 +55,31 @@ function avisarDesaprovada(p) {
 // O que veio do servidor: as que faltam aqui entram, as que já tem recebem a decisão do gerente,
 // e as da lixeira saem. Devolve {novas: [...], mudadas: [...], tirar: [códigos]} para o app/site gravar.
 function propostasDoServidor(locais, lista, lixeira) {
-  const novas = [], mudadas = [], tirar = [];
+  const novas = [], mudadas = [], tirar = [], renumeradas = [];
   // 🗑 As que o vendedor jogou na lixeira e ainda esperam internet não voltam (21/12/2026).
   const esperando = typeof rvLixeiraEsperando === "function" ? rvLixeiraEsperando() : new Set();
   for (const p of lista || []) {
     if (!p || !p.codigo || esperando.has(p.codigo)) continue;
     const atual = locais.find(x => x.codigo === p.codigo);
     if (!atual) { novas.push(p); continue; }
+    let mudou = false;
     if ((atual.decisao || null) !== (p.decisao || null)) {
       atual.decisao = p.decisao || null; atual.decisao_em = p.decisao_em || null;
-      mudadas.push(atual);
+      mudou = true;
     }
+    // Número repetido com outro aparelho: o servidor deu o próximo livre (28/12/2026).
+    if (p.numero && atual.numero !== p.numero) {
+      renumeradas.push(`${atual.numero} → ${p.numero}`);
+      atual.numero_antes = atual.numero; atual.numero = p.numero;
+      mudou = true;
+    }
+    if (mudou) mudadas.push(atual);
   }
   for (const cod of lixeira || []) if (locais.some(x => x.codigo === cod)) tirar.push(cod);
+  if (renumeradas.length && typeof perguntar === "function")
+    setTimeout(() => perguntar("Número de proposta trocado",
+      `Outro aparelho já tinha usado este número, então a proposta ganhou o próximo livre:\n${renumeradas.join("\n")}\n` +
+      "Se você já mandou a proposta ao cliente, mande de novo com o número novo.", [{texto: "Entendi", classe: "principal"}]), 500);
   return {novas, mudadas, tirar};
 }
 
@@ -367,6 +379,11 @@ function conferirProposta(p) {
   if (!p.itens.length) return pr.tipo === "argamassa" ? "Preencha pelo menos um item: traço, volume e valor." : "Preencha pelo menos um item: volume e valor.";
   if (p.itens.some(i => PropostaPDF.numero(i.volume) === null)) return "Falta o volume (m³) de algum item.";
   if (p.itens.some(i => PropostaPDF.numero(i.preco) === null)) return "Falta o valor (R$/m³) de algum item.";
+  // Volume de 0,5 em 0,5 m³; valor com no máximo 2 casas (Leonardo, 23/12/2026).
+  if (p.itens.some(i => !PropostaPDF.meioEmMeio(i.volume))) return "Volume dos itens: de 0,5 em 0,5 m³ (ex.: 12 ou 12,5).";
+  if (p.bombas.some(b => !PropostaPDF.meioEmMeio(b.volume) || !PropostaPDF.meioEmMeio(b.vol_min))) return "Volume do bombeamento: de 0,5 em 0,5 m³ (ex.: 12 ou 12,5).";
+  if (p.itens.some(i => !PropostaPDF.duasCasas(i.preco)) || p.bombas.some(b => !PropostaPDF.duasCasas(b.preco_m3) || !PropostaPDF.duasCasas(b.taxa_min)))
+    return "Valor em R$: no máximo 2 casas depois da vírgula (centavos).";
   if (p.bombas.some(b => b.especifica && !b.obs)) return "Taxa de bomba específica: escreva a observação (ex.: hélice contínua, bomba o dia todo).";
   if (p.bombas.some(b => PropostaPDF.numero(b.preco_m3) === null && PropostaPDF.numero(b.taxa_min) === null)) return "Bombeamento: preencha o valor por m³ (ou a taxa mínima) de cada bomba e taxa específica.";
   if (pr.boletoLigado && !p.pagamento.boleto) return "Escolha o prazo do boleto.";

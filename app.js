@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.22.1";
+const VERSAO_APP = "0.22.2";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1025,7 +1025,8 @@ function lerVolume(t) {
   if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
   const n = Number(t);
-  return Number.isFinite(n) && n >= 0 ? n : NaN;
+  // De 0,5 em 0,5 m³ (Leonardo, 23/12/2026): 37,3 não passa.
+  return Number.isFinite(n) && n >= 0 && Math.abs(n * 2 - Math.round(n * 2)) < 1e-9 ? n : NaN;
 }
 function chips(id, opcoes, atual, aoEscolher, classe) {
   // opcoes: [[valor, rótulo, corDaBolinha?]]; tocar de novo desmarca.
@@ -1244,7 +1245,7 @@ async function salvarFicha() {
   const volume = lerVolume(v("f-volume"));
   if (Number.isNaN(volume)) {
     document.getElementById("f-volume").classList.add("erro-campo");
-    document.getElementById("f-volume-dica").textContent = "Digite só o número, ex.: 250 ou 1.800";
+    document.getElementById("f-volume-dica").textContent = "Digite só o número, de 0,5 em 0,5 m³ (ex.: 250 ou 37,5)";
     document.getElementById("f-volume").scrollIntoView({block: "center"});
     return;
   }
@@ -1258,7 +1259,7 @@ async function salvarFicha() {
     if (Number.isNaN(volF)) {
       document.getElementById("f-fechada-volume").classList.add("erro-campo");
       document.getElementById("f-fechada-volume").scrollIntoView({block: "center"});
-      aviso("Volume fechado: digite só o número, ex.: 350", true);
+      aviso("Volume fechado: só o número, de 0,5 em 0,5 m³ (ex.: 350 ou 12,5)", true);
       return;
     }
     f.fechada_volume_m3 = volF; f.fechada_em = v("f-fechada-em") || agoraTexto().slice(0, 10);

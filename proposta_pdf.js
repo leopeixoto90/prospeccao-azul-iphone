@@ -79,15 +79,21 @@
   function esc(v) {
     return vazio(v) ? "" : String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
-  /** "1.234,5" ou "1234.5" → 1234.5 (ou null). */
+  /** "1.234,5" · "1.500" (= 1500) · "1234.5" → número (ou null). Igual ao numeros.py do site. */
   function numero(v) {
     if (typeof v === "number") return isFinite(v) ? v : null;
-    let t = String(v == null ? "" : v).trim().replace(/\s/g, "").replace(/^R\$/i, "");
+    let t = String(v == null ? "" : v).trim().replace(/\s/g, "").replace(/^R\$/i, "").replace(/(m³|m3)$/i, "");
     if (!t) return null;
     if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");   // "1.500" = mil e quinhentos
+    if (!/^-?(\d+(\.\d+)?|\.\d+)$/.test(t)) return null;
     const n = parseFloat(t);
     return isNaN(n) ? null : n;
   }
+  /** Volume de 0,5 em 0,5 m³ (vazio passa). */
+  function meioEmMeio(v) { const n = numero(v); return n === null || Math.abs(n * 2 - Math.round(n * 2)) < 1e-9; }
+  /** Valor em R$ com no máximo 2 casas (vazio passa). */
+  function duasCasas(v) { const n = numero(v); return n === null || Math.abs(n * 100 - Math.round(n * 100)) < 1e-6; }
   function reais(v) {
     const n = numero(v);
     return n === null ? "" : "R$ " + n.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -319,5 +325,5 @@
       + `<div class="rodape">${RODAPE}</div></body></html>`;
   }
 
-  raiz.PropostaPDF = {html, total, volumeTotal, totais, totalGeral, valorBomba, quadroLigado, estabilizacao, numero, reais, ehContrapiso, validaAte, dataCurta};
+  raiz.PropostaPDF = {html, total, volumeTotal, totais, totalGeral, valorBomba, quadroLigado, estabilizacao, numero, meioEmMeio, duasCasas, reais, ehContrapiso, validaAte, dataCurta};
 })(typeof window !== "undefined" ? window : globalThis);
