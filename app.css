@@ -358,3 +358,9 @@ body.gerente .abas button[data-aba="carteira"] { order: 5; }
 .rv-urgente { background: #A52828; color: #FFF; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 .rv-estado { font-size: 12px; color: #64748B; }
 .rv-resposta { background: #E8F5EE; border-radius: 6px; padding: 6px 8px; margin-top: 3px; }
+
+/* Atualização do app pelo servidor (28/12/2026) */
+.faixa-atualizacao { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 2500;
+  border: 0; border-radius: 14px; padding: 14px 16px; background: var(--azul); color: #FFF; font-size: 15px; font-weight: 700;
+  box-shadow: 0 6px 20px rgba(16, 35, 58, .35); cursor: pointer; text-align: center; }
+.faixa-atualizacao[hidden] { display: none; }
