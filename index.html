@@ -260,10 +260,14 @@
       <div id="f-fecha" hidden>
         <div class="duas" style="margin-top: 8px">
           <div><label class="rotulo" for="f-fechada-em">Data</label><input class="campo" type="date" id="f-fechada-em"></div>
-          <div><label class="rotulo" for="f-fechada-volume">Volume (m³)</label><input class="campo" id="f-fechada-volume" inputmode="decimal" autocomplete="off"></div>
+          <div id="f-fechada-um"><label class="rotulo" for="f-fechada-volume">Volume (m³)</label><input class="campo" id="f-fechada-volume" inputmode="decimal" autocomplete="off"></div>
         </div>
         <div class="rotulo" style="margin: 10px 0 6px">Produto</div>
         <div class="chips" id="f-fechada-produto"></div>
+        <div class="duas" id="f-fechada-dois" style="margin-top: 8px" hidden>
+          <div><label class="rotulo" for="f-fechada-vol-arg">Argamassa (m³)</label><input class="campo" id="f-fechada-vol-arg" inputmode="decimal" autocomplete="off"></div>
+          <div><label class="rotulo" for="f-fechada-vol-con">Concreto (m³)</label><input class="campo" id="f-fechada-vol-con" inputmode="decimal" autocomplete="off"></div>
+        </div>
       </div>
       <div id="f-perda" hidden>
         <div class="rotulo" style="margin: 6px 0">Motivo</div>

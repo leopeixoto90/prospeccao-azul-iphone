@@ -615,6 +615,7 @@ async function gravarNova(f) {
     tipo_obra: null, volume_m3: null, contatos: [], proposta_ativa: null, perdida: false, motivo_perda: null, motivo_perda_texto: null,
     cidade: null, bairro: null, historico: [], situacao: "novo", visitada_em: null,
     fechada: false, fechada_em: null, fechada_produto: null, fechada_volume_m3: null, perdida_preco_m3: null,
+    fechada_volume_argamassa_m3: null, fechada_volume_concreto_m3: null,
   }, f);
   await guardar(p);
   await recarregar();
@@ -1154,6 +1155,8 @@ function abrirFicha(cod) {
   document.getElementById("f-perdida-preco").classList.remove("erro-campo");
   document.getElementById("f-fechada-em").value = p.fechada_em || "";
   document.getElementById("f-fechada-volume").value = p.fechada_volume_m3 == null ? "" : fmtVolume(p.fechada_volume_m3);
+  document.getElementById("f-fechada-vol-arg").value = p.fechada_volume_argamassa_m3 == null ? "" : fmtVolume(p.fechada_volume_argamassa_m3);
+  document.getElementById("f-fechada-vol-con").value = p.fechada_volume_concreto_m3 == null ? "" : fmtVolume(p.fechada_volume_concreto_m3);
   montarFicha();
   document.querySelector("#ficha .rolar").scrollTop = 0;
   document.getElementById("ficha").classList.add("ver");
@@ -1182,6 +1185,10 @@ function montarFicha() {
   document.getElementById("f-perda").hidden = !f.perdida;
   document.getElementById("f-fecha").hidden = !f.fechada;
   chips("f-fechada-produto", PRODUTOS, f.fechada_produto, v => { f.fechada_produto = v; montarFicha(); });
+  // Fechou "Os dois": um volume para cada produto, e cada um vai para a Carteira certa (28/12/2026).
+  const dois = f.fechada && f.fechada_produto === "ambos";
+  document.getElementById("f-fechada-dois").hidden = !dois;
+  document.getElementById("f-fechada-um").hidden = dois;
   montarRecado();
   chips("f-motivos", lista("motivos_perda").map(m => [m, m]), f.motivo_perda, v => { f.motivo_perda = v; montarFicha(); });
   document.getElementById("f-motivo-texto").hidden = !(f.perdida && normal(f.motivo_perda) === "outro");
@@ -1323,7 +1330,8 @@ const CAMPOS_FICHA = {construtora: "Construtora", obra: "Obra", cidade: "Cidade"
   motivo_perda_texto: "Motivo (texto)", perdida_para_concreto: "Concreto perdido para",
   perdida_para_argamassa: "Argamassa perdida para", observacao: "Observação",
   fechada: "Fechada", fechada_em: "Data do fechamento", fechada_produto: "Produto fechado", fechada_volume_m3: "Volume fechado (m³)",
-  perdida_preco_m3: "Preço do concorrente (R$/m³)"};
+  perdida_preco_m3: "Preço do concorrente (R$/m³)", fechada_volume_argamassa_m3: "Argamassa fechada (m³)",
+  fechada_volume_concreto_m3: "Concreto fechado (m³)"};
 function textoDoValor(campo, v) {
   if (v == null || v === "") return "";
   if (campo === "contatos") return v.map(c => [c.nome, c.cargo, c.telefone].filter(Boolean).join(" · ")).join(" | ");
@@ -1335,6 +1343,17 @@ function textoDoValor(campo, v) {
 }
 // Preço do concorrente na perdida (parte 8a, 28/12/2026): vazio = null; inválido = NaN.
 function fmtPreco(n) { return Number(n).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+// Fechou "Os dois": lê os dois volumes (vazio = null; inválido = NaN, com o campo marcado).
+function lerVolumesDosDois() {
+  const out = {};
+  for (const [campo, id] of [["fechada_volume_argamassa_m3", "f-fechada-vol-arg"], ["fechada_volume_concreto_m3", "f-fechada-vol-con"]]) {
+    const el = document.getElementById(id), n = lerVolume(el.value.trim());
+    el.classList.toggle("erro-campo", Number.isNaN(n));
+    if (Number.isNaN(n)) { el.scrollIntoView({block: "center"}); aviso("Volume fechado: só o número, de 0,5 em 0,5 m³ (ex.: 250 ou 12,5)", true); return null; }
+    out[campo] = n;
+  }
+  return out;
+}
 function lerPreco(t) {
   if (!String(t || "").trim()) return null;
   const n = PropostaPDF.numero(t);
@@ -1355,7 +1374,15 @@ async function salvarFicha() {
   f.fornecedor_argamassa = f.tem_fornecedor === "sim" ? v("f-argamassa") : null;
   f.contatos = f.contatos.map(c => ({nome: (c.nome || "").trim(), cargo: c.cargo || "", telefone: (c.telefone || "").trim()}))
     .filter(c => c.nome || c.telefone);
-  if (f.fechada) {
+  if (f.fechada && f.fechada_produto === "ambos") {
+    const dois = lerVolumesDosDois();
+    if (!dois) return;
+    Object.assign(f, dois);
+    const soma = (dois.fechada_volume_argamassa_m3 || 0) + (dois.fechada_volume_concreto_m3 || 0);
+    f.fechada_volume_m3 = dois.fechada_volume_argamassa_m3 == null && dois.fechada_volume_concreto_m3 == null ? null : soma;
+    f.fechada_em = v("f-fechada-em") || agoraTexto().slice(0, 10);
+  } else if (f.fechada) {
+    f.fechada_volume_argamassa_m3 = null; f.fechada_volume_concreto_m3 = null;
     const volF = lerVolume(v("f-fechada-volume"));
     if (Number.isNaN(volF)) {
       document.getElementById("f-fechada-volume").classList.add("erro-campo");
@@ -1364,7 +1391,7 @@ async function salvarFicha() {
       return;
     }
     f.fechada_volume_m3 = volF; f.fechada_em = v("f-fechada-em") || agoraTexto().slice(0, 10);
-  } else { f.fechada = false; f.fechada_em = null; f.fechada_produto = null; f.fechada_volume_m3 = null; }
+  } else { f.fechada = false; f.fechada_em = null; f.fechada_produto = null; f.fechada_volume_m3 = null; f.fechada_volume_argamassa_m3 = null; f.fechada_volume_concreto_m3 = null; }
   if (!f.perdida) { f.motivo_perda = null; f.motivo_perda_texto = null; f.perdida_para_concreto = null; f.perdida_para_argamassa = null; f.perdida_preco_m3 = null; }
   else {
     const preco = lerPreco(v("f-perdida-preco"));
@@ -1977,7 +2004,7 @@ async function gerarCopia() {
 const GRUPOS_JUNTAR = [["construtora"], ["obra"], ["etapa"], ["tem_fornecedor", "fornecedor_concreto", "fornecedor_argamassa"],
   ["observacao"], ["latitude", "longitude", "precisao", "gps_latitude", "gps_longitude", "visitada_em", "origem"], ["tipo_obra"], ["volume_m3"], ["contatos"], ["proposta_ativa"],
   ["perdida", "motivo_perda", "motivo_perda_texto", "perdida_para_concreto", "perdida_para_argamassa", "perdida_preco_m3"], ["cidade", "bairro"], ["excluida"],
-  ["fechada", "fechada_em", "fechada_produto", "fechada_volume_m3"], ["recado_feito_em", "recado_resposta"]];
+  ["fechada", "fechada_em", "fechada_produto", "fechada_volume_m3", "fechada_volume_argamassa_m3", "fechada_volume_concreto_m3"], ["recado_feito_em", "recado_resposta"]];
 const NOME_GRUPO = {construtora: "Construtora", obra: "Obra", etapa: "Etapa", tem_fornecedor: "Fornecedor", observacao: "Observação",
   latitude: "Localização", tipo_obra: "Tipo de obra", volume_m3: "Volume", contatos: "Contatos", proposta_ativa: "Proposta ativa",
   perdida: "Perdida", cidade: "Cidade e bairro", excluida: "Exclusão", fechada: "Fechada", recado_feito_em: "Recado do gerente"};
