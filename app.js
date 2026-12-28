@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.22.2";
+const VERSAO_APP = "0.22.3";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -208,7 +208,8 @@ function usarCartao(novo, opcoes) {
       (naoExportadas ? `\n⚠ ${naoExportadas} delas ainda não foram para o gerente.` : ""), [
         {texto: `Usar o cartão de ${novo.vendedor.nome} e apagar as de ${cartao.vendedor.nome}`, classe: "perigo",
          acao: async () => { await apagarDoVendedor(cartao.vendedor.codigo); aplicarCartao(novo, opcoes); }},
-        {texto: `Usar o cartão de ${novo.vendedor.nome} e manter as de ${cartao.vendedor.nome}`, acao: () => aplicarCartao(novo, opcoes)},
+        {texto: `Usar o cartão de ${novo.vendedor.nome} e manter as de ${cartao.vendedor.nome}`,
+         acao: async () => { await marcarDono(cartao.vendedor.codigo); aplicarCartao(novo, opcoes); }},
         {texto: "Cancelar", acao: () => opcoes && opcoes.cancelou && opcoes.cancelou()}]);
     return;
   }
@@ -280,6 +281,14 @@ async function aplicarCartao(novo, opcoes) {
   } else aviso(`Pronto! O app agora é de ${novo.vendedor.nome}.`);
 }
 // Apaga do celular as prospecções de um vendedor (troca de cartão).
+// Ao manter as obras de outro vendedor (troca de cartão ou de login), cada uma fica com o código
+// do dono: as que ainda não tinham ido não vão em nome do vendedor novo (28/12/2026).
+async function marcarDono(codigoVend) {
+  for (const p of locais.filter(x => !x.vendedor_codigo)) {
+    p.vendedor_codigo = codigoVend;
+    await guardar(p);
+  }
+}
 async function apagarDoVendedor(codigoVend) {
   for (const p of locais.filter(x => (x.vendedor_codigo || codigoVend) === codigoVend))
     await tx("prospeccoes", "readwrite", s => s.delete(p.codigo));
@@ -1292,7 +1301,7 @@ async function salvarFicha() {
 }
 
 // ═══════════════════════════════════════════════ Validar e exportar (§2.5)
-function pacote() { return locais.filter(p => pendente(p) && !deOutro(p)).sort((a, b) => (a.atualizado_em || "").localeCompare(b.atualizado_em || "")); }
+function pacote() { return locais.filter(p => pendente(p) && (p.vendedor_codigo || cartao.vendedor.codigo) === cartao.vendedor.codigo).sort((a, b) => (a.atualizado_em || "").localeCompare(b.atualizado_em || "")); }
 function abrirExportar() {
   // Com login, "exportar" é sincronizar: o arquivo marcava as obras como enviadas sem elas irem ao servidor.
   if (conectado()) { fecharJanela("exportar"); sincronizar(true); return; }
@@ -1360,7 +1369,7 @@ function confirmarExportar() {
   if (!itens.length && !props) return;
   perguntar(itens.length ? `Exportar ${itens.length} prospecç${itens.length > 1 ? "ões" : "ão"} para o gerente?` + (props ? ` (e ${props} proposta${props > 1 ? "s" : ""})` : "")
     : `Exportar ${props} proposta${props > 1 ? "s" : ""} para o gerente?`,
-    "Vai abrir o compartilhar do Android: escolha o WhatsApp e mande para o Leonardo.\nO que for exportado vale como aprovado por você.", [
+    "Vai abrir o compartilhar do celular: escolha o WhatsApp e mande para o Leonardo.\nO que for exportado vale como aprovado por você.", [
       {texto: "📤 Exportar", classe: "principal", acao: () => exportar(itens)},
       {texto: "Cancelar"}]);
 }
@@ -1455,17 +1464,23 @@ function servidor() { return (nuvem && nuvem.servidor) || SERVIDOR_PADRAO; }
 const gravarNuvem = () => gravarConfig("nuvem", nuvem);
 
 async function chamarServidor(caminho, corpo, token) {
-  // O banco do servidor dorme quando ninguém usa: a primeira chamada pode levar quase um minuto.
-  const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), 100000);
+  // Espera até 30 s e tenta mais uma vez (até 45 s), em vez de ficar 100 s parado (28/12/2026):
+  // sinal fraco na rua costuma voltar na segunda tentativa. O servidor grava um envio por vez,
+  // então mandar de novo não duplica nada.
   let r;
-  try {
-    r = await fetch(`${servidor()}/api/app/${caminho}`, {
-      method: "POST", signal: ctrl.signal,
-      headers: Object.assign({"Content-Type": "application/json"}, token ? {Authorization: `Bearer ${token}`} : {}),
-      body: JSON.stringify(corpo || {})});
-  } catch (e) {
-    const x = new Error("Sem internet (ou o servidor não respondeu)."); x.semRede = true; throw x;
-  } finally { clearTimeout(limite); }
+  for (const espera of [30000, 45000]) {
+    const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), espera);
+    try {
+      r = await fetch(`${servidor()}/api/app/${caminho}`, {
+        method: "POST", signal: ctrl.signal,
+        headers: Object.assign({"Content-Type": "application/json"}, token ? {Authorization: `Bearer ${token}`} : {}),
+        body: JSON.stringify(corpo || {})});
+      break;
+    } catch (e) {
+      r = null;
+    } finally { clearTimeout(limite); }
+  }
+  if (!r) { const x = new Error("Sem internet (ou o servidor não respondeu)."); x.semRede = true; throw x; }
   let d = null;
   try { d = await r.json(); } catch (e) { /* sem JSON */ }
   if (!r.ok || !d || !d.ok) {
@@ -1493,7 +1508,7 @@ async function entrarComLogin() {
   const manter = document.getElementById("login-manter").checked;
   const erro = document.getElementById("login-erro"), botao = document.getElementById("login-botao");
   if (!login || !senha) return;
-  erro.hidden = true; botao.disabled = true; botao.textContent = "Entrando… (pode levar até 1 minuto)";
+  erro.hidden = true; botao.disabled = true; botao.textContent = "Entrando…";
   let d;
   try { d = await chamarServidor("entrar", {login, senha, manter, aparelho: nomeDoAparelho()}); }
   catch (e) { erro.textContent = e.message; erro.hidden = false; return; }
