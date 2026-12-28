@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.23.0";
+const VERSAO_APP = "0.23.1";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1594,7 +1594,7 @@ async function sincronizar(manual) {
     await juntarPropostas(d.propostas, d.propostas_lixeira);
     await aplicarCartao(novo, {silencioso: true});
     rvAtualizarFicha();
-    nuvem.ultima = agoraTexto(); nuvem.erro = null;
+    nuvem.ultima = agoraTexto(); nuvem.erro = null; nuvem.erro_servidor = false;
     await gravarNuvem();
     if (typeof enviarLocaisCarteira === "function") enviarLocaisCarteira();   // as que esperavam internet
     const recadosNovos = (novo.mapa.prospeccoes || []).filter(p => p.prioridade && p.recado_id &&
@@ -1610,7 +1610,7 @@ async function sincronizar(manual) {
         : "Tudo em dia com o gerente ✓");
     }
   } catch (e) {
-    if (nuvem) nuvem.erro = e.message;
+    if (nuvem) { nuvem.erro = e.message; nuvem.erro_servidor = !e.semRede; }
     if (e.status === 401) {
       nuvem.token = null;
       await gravarNuvem();
@@ -1635,6 +1635,10 @@ function seloDaNuvem(selo, pendentes) {
   if (sincronizando) { selo.textContent = "🔄 enviando…"; selo.className = "selo nuvem"; return; }
   if (!conectado()) { selo.textContent = "🔑 entrar de novo"; selo.className = "selo vermelho"; return; }
   if (pendentes) {
+    // Erro do servidor (não é falta de internet): selo vermelho, tocando mostra o motivo (28/12/2026).
+    if (nuvem.erro && nuvem.erro_servidor) {
+      selo.textContent = `⚠️ ${pendentes} não foi · toque`; selo.className = "selo vermelho"; return;
+    }
     selo.textContent = nuvem.erro ? `⏳ ${pendentes} esperando internet` : `⏳ ${pendentes} para enviar`;
     selo.className = "selo amarelo";
     return;

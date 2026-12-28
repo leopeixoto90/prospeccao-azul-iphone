@@ -137,22 +137,21 @@ function montarListaGerente() {
   const etapasOpc = etapas().map(e => `<option${gEtapa === e.nome ? " selected" : ""}>${esc(e.nome)}</option>`).join("");
   caixa.innerHTML =
     `<div class="chips g-rolar">${gVendChips("montarListaGerente()")}</div>` +
-    `<div class="chips g-rolar">${[["recados", "★ Só recados"], ["paradas", "! Paradas"], ["novas", "Novas 7 dias"], ["falta", "📞 Falta visita"]].map(([k, t]) =>
+    `<div class="chips g-rolar">${[["recados", "★ Só recados"], ["paradas", "! Paradas"], ["novas", "Novas " + {hoje: "hoje", semana: "na semana", mes: "no mês"}[gPeriodo]], ["falta", "📞 Falta visita"]].map(([k, t]) =>
       `<span class="chip${gRapido === k ? " on" : ""}" onclick="gRapido = gRapido === '${k}' ? null : '${k}'; montarListaGerente()">${t}</span>`).join("")}` +
       `<span class="chip${gMostrarEncerradas ? " on" : ""}" onclick="gMostrarEncerradas=!gMostrarEncerradas; montarListaGerente()">✕♥ Perdidas e fechadas</span></div>` +
     `<div class="linha" style="flex-wrap:nowrap"><select class="campo g-sel" onchange="gEtapa=this.value; montarListaGerente()"><option value="">Etapa: todas</option>${etapasOpc}</select>` +
     `<select class="campo g-sel" onchange="gOrdem=this.value; montarListaGerente()">${[["novas", "↕ Mais novas"], ["volume", "↕ Maior volume"], ["paradas", "↕ Mais paradas"], ["nome", "↕ Nome A-Z"]].map(([k, t]) =>
       `<option value="${k}"${gOrdem === k ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
   const partes = normal(busca.value).split(/\s+/).filter(Boolean);
-  const sete = new Date(Date.now() - 7 * 86400000), z = n => String(n).padStart(2, "0");
-  const desde7 = `${sete.getFullYear()}-${z(sete.getMonth() + 1)}-${z(sete.getDate())} 00:00:00`;
   let lista = prospeccoes.filter(p =>
     (!gFiltroVend.size || gFiltroVend.has(gDono(p))) &&
     (gMostrarEncerradas || gRapido === "recados" || !(p.perdida || p.fechada)) &&
     (!gEtapa || p.etapa === gEtapa) &&
     (gRapido !== "recados" || gComRecado(p)) &&
     (gRapido !== "paradas" || parada(p)) &&
-    (gRapido !== "novas" || (p.criado_em || "") >= desde7) &&
+    // "Novas" = o mesmo período escolhido no Painel (hoje / semana / mês): o número do quadro bate com a lista.
+    (gRapido !== "novas" || (p.criado_em || "") >= inicioDoPeriodo(gPeriodo)) &&
     (gRapido !== "falta" || faltaVisita(p)) &&
     partes.every(x => normal(`${p.obra} ${p.construtora} ${p.bairro} ${p.cidade} ${gNomeDono(p)}`).includes(x)));
   const ordem = {
