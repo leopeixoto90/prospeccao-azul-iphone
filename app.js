@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.23.2";
+const VERSAO_APP = "0.23.3";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -1646,10 +1646,15 @@ async function sincronizar(manual) {
     const itens = pacote(), props = propostasPendentes();
     const envio = itens.length || props.length ? arquivoDeEnvio(itens) : null;
     const extras = modoGerente ? {} : rvExtras();
-    const d = await chamarServidor("sincronizar", Object.assign({envio, app: VERSAO_APP}, extras), nuvem.token);
+    // Parte 7 (28/12/2026): manda o carimbo do cartão que já tem; se nada mudou, o servidor não manda
+    // o cartão de novo (a parte pesada da sincronização) e o app segue com o que já tem.
+    const d = await chamarServidor("sincronizar", Object.assign({envio, app: VERSAO_APP,
+      cartao_hash: (cartao && cartao.hash_servidor) || null}, extras), nuvem.token);
     if (envio) await marcarExportados(itens, envio.propostas, {quando: envio.gerado_em, quieto: true});
-    const novo = d.cartao;
-    if (validarCartao(novo) || novo.vendedor.codigo !== cartao.vendedor.codigo) {
+    const igual = !!d.cartao_igual && !d.cartao;
+    const novo = igual ? cartao : d.cartao;
+    if (!igual && novo && d.cartao_hash) novo.hash_servidor = d.cartao_hash;
+    if (!igual && (validarCartao(novo) || novo.vendedor.codigo !== cartao.vendedor.codigo)) {
       // O login é de outro vendedor (o administrador mudou): pergunta como na troca de cartão.
       sincronizando = false;
       usarCartao(novo, {depois: () => { nuvem.ultima = agoraTexto(); gravarNuvem(); atualizarSelo(); }});
@@ -1658,7 +1663,7 @@ async function sincronizar(manual) {
     const antes = new Map(locais.map(p => [p.codigo, p.recado_id || null]));
     const respostas = rvDepoisDoEnvio(extras, d.recados_gerente);
     await juntarPropostas(d.propostas, d.propostas_lixeira);
-    await aplicarCartao(novo, {silencioso: true});
+    if (!igual) await aplicarCartao(novo, {silencioso: true});
     rvAtualizarFicha();
     nuvem.ultima = agoraTexto(); nuvem.erro = null; nuvem.erro_servidor = false;
     await gravarNuvem();
