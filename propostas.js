@@ -96,7 +96,7 @@ function montarPropostas() {
       `<div>${esc(p.destinatario && p.destinatario.nome || "")}</div>` +
       `<div class="suave">${[obra, PropostaPDF.volumeTotal(p) ? fmtVolume(PropostaPDF.volumeTotal(p)) + " m³" : "", PropostaPDF.totalGeral(p) ? dinheiro(PropostaPDF.totalGeral(p)) : "",
         PropostaPDF.dataCurta(p.data)].filter(Boolean).map(esc).join(" · ")}</div>` +
-      `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}</div>` +
+      `<div class="suave">${vencida(p) ? "<b style=\"color:#A52828\">Vencida</b>" : "Vale"} até ${esc(PropostaPDF.validaAte(p.data, p.validade_dias))}${avisoVence(p)}</div>` +
       (fora ? '<div style="color:#A52828"><b>✕ Desaprovada pelo gerente:</b> não pode ser mandada ao cliente.</div>' : "") +
       `<div class="linha"><button class="botao pequeno" onclick="verProposta('${p.codigo}')">👁️ Ver</button>` +
       (fora ? "" : `<button class="botao pequeno" onclick="enviarDeNovo('${p.codigo}')">${PH.rotuloEnviar}</button>` +
@@ -104,6 +104,16 @@ function montarPropostas() {
       (PH.podeRecado() || !p.exportado_em ? `<button class="botao pequeno perigo" style="margin-left:auto" onclick="rvLixeiraProposta('${p.codigo}')" aria-label="Jogar a proposta ${esc(p.numero)} na lixeira" title="Jogar na lixeira">🗑</button>` : "") +
       "</div></div>";
   }).join("") : '<div class="suave" style="text-align:center;padding:24px">Nenhuma proposta ainda.<br>Toque em <b>＋ Criar nova proposta</b> ou abra uma obra na Lista e toque em <b>📄 Fazer proposta</b>.</div>';
+}
+// B3 (parte 8a, 28/12/2026): a proposta que vence em até 3 dias ganha um aviso, para o vendedor ligar antes.
+function diasParaVencer(p) {
+  const d = new Date(p.data + "T00:00:00"); d.setDate(d.getDate() + (Number(p.validade_dias) || 0));
+  return Math.round((d - new Date(hojeIso() + "T00:00:00")) / 86400000);
+}
+function avisoVence(p) {
+  const n = diasParaVencer(p);
+  if (n < 0 || n > 3) return "";
+  return ` · <b style="color:#B45309">⏰ ${n === 0 ? "vence hoje" : n === 1 ? "vence amanhã" : `vence em ${n} dias`}: vale ligar para o cliente</b>`;
 }
 function vencida(p) {
   const d = new Date(p.data + "T00:00:00"); d.setDate(d.getDate() + (Number(p.validade_dias) || 0));

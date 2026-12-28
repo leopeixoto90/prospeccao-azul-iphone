@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.23.3";
+const VERSAO_APP = "0.23.4";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -614,7 +614,7 @@ async function gravarNova(f) {
     // Campos que o vendedor completa depois, na Lista (fase 3).
     tipo_obra: null, volume_m3: null, contatos: [], proposta_ativa: null, perdida: false, motivo_perda: null, motivo_perda_texto: null,
     cidade: null, bairro: null, historico: [], situacao: "novo", visitada_em: null,
-    fechada: false, fechada_em: null, fechada_produto: null, fechada_volume_m3: null,
+    fechada: false, fechada_em: null, fechada_produto: null, fechada_volume_m3: null, perdida_preco_m3: null,
   }, f);
   await guardar(p);
   await recarregar();
@@ -1150,6 +1150,8 @@ function abrirFicha(cod) {
   preencherFornecedores("f-perdida-concreto", "concreto");
   preencherFornecedores("f-perdida-argamassa", "argamassa");
   if (p.perdida) prepararPerdida();
+  document.getElementById("f-perdida-preco").value = p.perdida_preco_m3 ? fmtPreco(p.perdida_preco_m3) : "";
+  document.getElementById("f-perdida-preco").classList.remove("erro-campo");
   document.getElementById("f-fechada-em").value = p.fechada_em || "";
   document.getElementById("f-fechada-volume").value = p.fechada_volume_m3 == null ? "" : fmtVolume(p.fechada_volume_m3);
   montarFicha();
@@ -1320,14 +1322,23 @@ const CAMPOS_FICHA = {construtora: "Construtora", obra: "Obra", cidade: "Cidade"
   contatos: "Contatos", proposta_ativa: "Proposta ativa", perdida: "Perdida", motivo_perda: "Motivo da perda",
   motivo_perda_texto: "Motivo (texto)", perdida_para_concreto: "Concreto perdido para",
   perdida_para_argamassa: "Argamassa perdida para", observacao: "Observação",
-  fechada: "Fechada", fechada_em: "Data do fechamento", fechada_produto: "Produto fechado", fechada_volume_m3: "Volume fechado (m³)"};
+  fechada: "Fechada", fechada_em: "Data do fechamento", fechada_produto: "Produto fechado", fechada_volume_m3: "Volume fechado (m³)",
+  perdida_preco_m3: "Preço do concorrente (R$/m³)"};
 function textoDoValor(campo, v) {
   if (v == null || v === "") return "";
   if (campo === "contatos") return v.map(c => [c.nome, c.cargo, c.telefone].filter(Boolean).join(" · ")).join(" | ");
   if (typeof v === "boolean") return v ? "Sim" : "Não";
   if (campo === "tem_fornecedor") return {sim: "Sim", nao: "Não", nao_sei: "Não sei"}[v] || v;
   if (campo === "fechada_produto") return (PRODUTOS.find(x => x[0] === v) || [v, v])[1];
+  if (campo === "perdida_preco_m3") return `R$ ${fmtPreco(v)}/m³`;
   return String(v);
+}
+// Preço do concorrente na perdida (parte 8a, 28/12/2026): vazio = null; inválido = NaN.
+function fmtPreco(n) { return Number(n).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function lerPreco(t) {
+  if (!String(t || "").trim()) return null;
+  const n = PropostaPDF.numero(t);
+  return n !== null && n > 0 && n < 100000 && PropostaPDF.duasCasas(n) ? Math.round(n * 100) / 100 : NaN;
 }
 async function salvarFicha() {
   if (ditado) ditado.parar();
@@ -1354,8 +1365,16 @@ async function salvarFicha() {
     }
     f.fechada_volume_m3 = volF; f.fechada_em = v("f-fechada-em") || agoraTexto().slice(0, 10);
   } else { f.fechada = false; f.fechada_em = null; f.fechada_produto = null; f.fechada_volume_m3 = null; }
-  if (!f.perdida) { f.motivo_perda = null; f.motivo_perda_texto = null; f.perdida_para_concreto = null; f.perdida_para_argamassa = null; }
+  if (!f.perdida) { f.motivo_perda = null; f.motivo_perda_texto = null; f.perdida_para_concreto = null; f.perdida_para_argamassa = null; f.perdida_preco_m3 = null; }
   else {
+    const preco = lerPreco(v("f-perdida-preco"));
+    if (Number.isNaN(preco)) {
+      document.getElementById("f-perdida-preco").classList.add("erro-campo");
+      document.getElementById("f-perdida-preco").scrollIntoView({block: "center"});
+      aviso("Preço do concorrente: só o número em R$, com até 2 casas (ex.: 512,50)", true);
+      return;
+    }
+    f.perdida_preco_m3 = preco;
     f.motivo_perda_texto = normal(f.motivo_perda) === "outro" ? v("f-motivo-texto") || null : null;
     f.perdida_para_concreto = v("f-perdida-concreto") || null;
     f.perdida_para_argamassa = v("f-perdida-argamassa") || null;
@@ -1957,7 +1976,7 @@ async function gerarCopia() {
 // Campos que se juntam; a localização vai junta (latitude, longitude e precisão).
 const GRUPOS_JUNTAR = [["construtora"], ["obra"], ["etapa"], ["tem_fornecedor", "fornecedor_concreto", "fornecedor_argamassa"],
   ["observacao"], ["latitude", "longitude", "precisao", "gps_latitude", "gps_longitude", "visitada_em", "origem"], ["tipo_obra"], ["volume_m3"], ["contatos"], ["proposta_ativa"],
-  ["perdida", "motivo_perda", "motivo_perda_texto", "perdida_para_concreto", "perdida_para_argamassa"], ["cidade", "bairro"], ["excluida"],
+  ["perdida", "motivo_perda", "motivo_perda_texto", "perdida_para_concreto", "perdida_para_argamassa", "perdida_preco_m3"], ["cidade", "bairro"], ["excluida"],
   ["fechada", "fechada_em", "fechada_produto", "fechada_volume_m3"], ["recado_feito_em", "recado_resposta"]];
 const NOME_GRUPO = {construtora: "Construtora", obra: "Obra", etapa: "Etapa", tem_fornecedor: "Fornecedor", observacao: "Observação",
   latitude: "Localização", tipo_obra: "Tipo de obra", volume_m3: "Volume", contatos: "Contatos", proposta_ativa: "Proposta ativa",
