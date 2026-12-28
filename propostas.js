@@ -150,6 +150,7 @@ function abrirProposta(tipo, obraCodigo) {
   montarFormProposta();
   document.querySelector("#proposta .rolar").scrollTop = 0;
   document.getElementById("proposta").classList.add("ver");
+  if (typeof guardarRetrato === "function") guardarRetrato("proposta", () => pr);
 }
 function usarObra(cod) {
   const o = PH.obras().find(x => x.codigo === cod);
@@ -160,7 +161,13 @@ function usarObra(cod) {
   d.nome = o.construtora || d.nome; d.ac = ct.nome || d.ac; d.telefone = ct.telefone || d.telefone;
   pr.obra.nome = o.obra || pr.obra.nome; pr.obra.bairro = o.bairro || pr.obra.bairro; pr.obra.cidade = o.cidade || pr.obra.cidade;
 }
-function fecharProposta() { document.getElementById("proposta").classList.remove("ver"); pr = null; }
+function fecharProposta(semPerguntar) {
+  // "✕ Voltar" com coisa preenchida pergunta antes de jogar fora (28/12/2026).
+  if (!semPerguntar && pr && typeof sairSemSalvar === "function")
+    return sairSemSalvar("proposta", pr, () => fecharProposta(true), "A proposta que você está preenchendo vai ser perdida.");
+  if (typeof esquecerRetrato === "function") esquecerRetrato("proposta");
+  document.getElementById("proposta").classList.remove("ver"); pr = null;
+}
 function sugerirObra(campo) {
   const caixa = document.getElementById("pr-sugestoes");
   const partes = normal(campo.value).split(/\s+/).filter(Boolean);
@@ -473,7 +480,7 @@ async function gerarEEnviar(comoImagem) {
   await PH.gravarProposta(salva);
   await PH.depois();
   montarPropostasDaFicha();
-  fecharProposta();
+  fecharProposta(true);
   if (abaAtual === "propostas") montarPropostas();
   try { if (comoImagem) await PH.entregarImagens(salva, pdf); else await PH.entregar(salva, pdf); }
   catch (e) { aviso("Não deu para compartilhar. Use " + (comoImagem ? "🖼️ Imagem" : PH.rotuloEnviar) + " na aba Propostas.", true); }

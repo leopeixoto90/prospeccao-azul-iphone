@@ -130,8 +130,8 @@ function abrirObraCarteira(id) {
     `<div class="cart-botoes">` +
     (o.latitude != null ? `<a class="botao principal" href="${cartRota(o)}" target="_blank" rel="noopener">🧭 Ir até a obra</a>` +
       `<button class="botao" onclick="verObraCarteiraNoMapa(${o.id})">🗺️ Ver no mapa</button>` : "") +
-    (minha && !o.local_exato ? `<button class="botao ok" id="cart-estou" onclick="estouNaObra(${o.id})">📍 Estou na obra</button>` +
-      `<div class="suave pequeno">Na obra, toque para gravar a localização certa pelo GPS do celular.</div>` : "") +
+    (minha ? `<button class="botao ${o.local_exato ? "" : "ok"}" id="cart-estou" onclick="estouNaObra(${o.id})">📍 Estou na obra${o.local_exato ? " (corrigir)" : ""}</button>` +
+      `<div class="suave pequeno">${o.local_exato ? "A localização já foi marcada na obra. Se estiver errada, toque de novo estando lá." : "Na obra, toque para gravar a localização certa pelo GPS do celular."}</div>` : "") +
     `</div>` + rvBlocoObraCarteira(o, minha) + `<div class="suave pequeno" style="text-align:center">Só consulta. Saldo e previsão você muda no site, no computador.</div>`;
   document.getElementById("cart-ficha").classList.add("ver");
 }
@@ -144,34 +144,39 @@ function verObraCarteiraNoMapa(id) {
   mostrarAba("mapa");
   setTimeout(() => { if (mapa) mapa.setView([o.latitude, o.longitude], 17); }, 150);
 }
-async function estouNaObra(id) {
+// "Estou na obra" da Carteira (28/12/2026): a mesma tela da prospecção (barra até a precisão
+// boa, "Usar assim mesmo", confirmar antes de gravar). Sem internet, fica guardada e vai na
+// próxima sincronização. Dá para marcar de novo para corrigir.
+function estouNaObra(id) {
   if (!conectado()) { aviso("Entre com o seu login para gravar a localização.", true); return; }
-  const b = document.getElementById("cart-estou");
-  if (b) { b.disabled = true; b.textContent = "⏳ Buscando GPS…"; }
-  let p;
-  try { p = await posicao(20000); }
-  catch (e) {
-    if (b) { b.disabled = false; b.textContent = "📍 Estou na obra"; }
-    aviso(ERRO_GPS[e && e.code] || "Não consegui sua posição", true); return;
+  const o = carteiraObras().find(x => x.id === id);
+  abrirCorrigir({latitude: o && o.local_exato ? o.latitude : null, longitude: o && o.local_exato ? o.longitude : null,
+                 usar: e => gravarLocalCarteira({obra_id: id, latitude: e.lat, longitude: e.lng, precisao: e.precisao})});
+}
+async function gravarLocalCarteira(local, quieto) {
+  try {
+    const d = await chamarServidor("carteira/local", local, nuvem.token);
+    cartao.carteira = d.carteira;
+    await gravarConfig("cartao", cartao);
+    montarCarteira();
+    if (mapa) desenharMapa(false);
+    if (cartAberta === local.obra_id) abrirObraCarteira(local.obra_id);
+    if (!quieto) aviso("Localização da obra gravada ✓");
+    return true;
+  } catch (e) {
+    if (!e.semRede) { if (!quieto) aviso(e.message, true); return true; }   // erro do servidor: não adianta guardar
+    const fila = ((await lerConfig("carteira_locais")) || []).filter(x => x.obra_id !== local.obra_id).concat([local]);
+    await gravarConfig("carteira_locais", fila);
+    if (!quieto) aviso("Sem internet: a localização ficou guardada e vai na próxima sincronização ✓");
+    return false;
   }
-  if (b) { b.disabled = false; b.textContent = "📍 Estou na obra"; }
-  const gravar = async () => {
-    try {
-      const d = await chamarServidor("carteira/local", {obra_id: id, latitude: p.lat, longitude: p.lng, precisao: p.precisao}, nuvem.token);
-      cartao.carteira = d.carteira;
-      await gravarConfig("cartao", cartao);
-      montarCarteira();
-      if (mapa) desenharMapa(false);
-      if (cartAberta === id) abrirObraCarteira(id);
-      aviso("Localização da obra gravada ✓");
-    } catch (e) { aviso(e.message, true); }
-  };
-  if (p.precisao > 30) {
-    perguntar("GPS ainda impreciso", `O GPS está com ±${p.precisao} m. O ideal é até 30 m: espere alguns segundos ao ar livre e toque de novo.`, [
-      {texto: "Tentar de novo", classe: "principal", acao: () => estouNaObra(id)},
-      {texto: "Salvar assim mesmo", acao: gravar},
-      {texto: "Cancelar"}]);
-    return;
-  }
-  gravar();
+}
+// Chamado no fim de cada sincronização que deu certo.
+async function enviarLocaisCarteira() {
+  const fila = (await lerConfig("carteira_locais")) || [];
+  if (!fila.length) return;
+  const sobra = [];
+  for (const l of fila) if (!(await gravarLocalCarteira(l, true))) sobra.push(l);
+  await gravarConfig("carteira_locais", sobra);
+  if (sobra.length < fila.length) aviso("Localização da obra da carteira gravada ✓");
 }

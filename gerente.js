@@ -269,7 +269,12 @@ function gEnviarRecado() {
   if (!texto) { aviso("Escreva o recado.", true); return; }
   gChamarRecado({codigo: gAberta, texto}, "★ Recado enviado. Chega no celular do vendedor na próxima sincronização.");
 }
-function gTirarRecado() { gChamarRecado({codigo: gAberta, tirar: true}, "★ tirada."); }
+function gTirarRecado() {
+  // Confirma antes (28/12/2026): o botão fica logo abaixo de "Trocar o recado".
+  perguntar("Tirar a ★ desta obra?", "O recado sai do celular do vendedor na próxima sincronização.", [
+    {texto: "Cancelar", classe: "principal"},
+    {texto: "Tirar a ★", classe: "perigo", acao: () => gChamarRecado({codigo: gAberta, tirar: true}, "★ tirada.")}]);
+}
 
 // ─────────────────────────────────────────────── ✉ Recados dos vendedores para o gerente (21/12/2026)
 // O cartão do gerente traz gerencia.recados_vendedores: os novos e os últimos respondidos.

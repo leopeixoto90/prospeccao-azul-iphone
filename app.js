@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.22.3";
+const VERSAO_APP = "0.23.0";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -568,7 +568,10 @@ function distancia(a1, o1, a2, o2) {
 function fmtDist(m) { return m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km"; }
 function perto(f) {
   const raio = param("raio_duplicidade_m");
-  return prospeccoes.map(p => ({p, d: distancia(f.latitude, f.longitude, p.latitude, p.longitude)}))
+  // Só as obras do próprio vendedor (Leonardo, 23/12/2026): a triagem do gerente mostra quando
+  // dois vendedores andam na mesma obra.
+  return prospeccoes.filter(p => !deOutro(p) && p.latitude != null)
+    .map(p => ({p, d: distancia(f.latitude, f.longitude, p.latitude, p.longitude)}))
     .filter(x => x.d <= raio).sort((a, b) => a.d - b.d);
 }
 function conferirPerto(f) {
@@ -1100,6 +1103,7 @@ function abrirFicha(cod) {
   montarFicha();
   document.querySelector("#ficha .rolar").scrollTop = 0;
   document.getElementById("ficha").classList.add("ver");
+  guardarRetrato("ficha", fichaParaRetrato);
 }
 function garantirOpcao(id, nome) {
   // Fornecedor que saiu da lista continua aparecendo na obra que já o tinha.
@@ -1145,7 +1149,7 @@ function montarFicha() {
   if ((f.historico || []).length) info.push(`<div class="suave">${f.historico.length} alteração(ões) registrada(s)</div>`);
   const dp = diasParada(f), btn = document.getElementById("f-igual");
   if (dp != null && parada(f)) info.push(`<div class="parada-linha">${textoParada(f)}${parada(f) === "some" ? " · 💤 saiu do mapa" : ""}. Se nada mudou, toque em “✓ Continua igual”.</div>`);
-  btn.hidden = dp == null;
+  btn.hidden = dp == null || f.situacao === "novo";   // obra recém-lançada não está "parada"
   btn.className = "botao" + (parada(f) ? " ok" : "");
   document.getElementById("f-info").innerHTML = info.join("");
   montarPropostasDaFicha();
@@ -1177,6 +1181,12 @@ function montarRecado() {
 async function continuaIgual() {
   const f = ficha, antes = locais.find(x => x.codigo === (f && f.codigo));
   if (!antes) return;
+  // Mudou alguma coisa na tela? Então não "continua igual": o certo é salvar (28/12/2026).
+  if (mudouTela("ficha", fichaParaRetrato())) {
+    perguntar("Você mudou coisas nesta obra", "“Continua igual” jogaria fora o que você mudou. Toque em SALVAR para gravar as mudanças.", [{texto: "Entendi", classe: "principal"}]);
+    return;
+  }
+  esquecerRetrato("ficha");
   const agora = agoraTexto();
   antes.atualizado_em = agora; antes.vendedor_em = agora;
   antes.historico = (antes.historico || []).concat([{em: agora, mudancas: [{campo: "Conferida", antes: "", depois: "continua igual (nada mudou)"}]}]);
@@ -1215,7 +1225,12 @@ function montarContatos() {
 function novoContato() { ficha.contatos.push({nome: "", cargo: "", telefone: ""}); montarContatos(); }
 function tirarContato(i) { ficha.contatos.splice(i, 1); montarContatos(); }
 let lugarDaLista = null;
-function fecharFicha() {
+// O bairro e a cidade podem chegar sozinhos (busca pela localização) depois de abrir: não contam.
+function fichaParaRetrato() { return ficha && Object.assign({}, ficha, {bairro: null, cidade: null}); }
+function fecharFicha(semPerguntar) {
+  if (!semPerguntar && ficha && !deOutro(ficha))
+    return sairSemSalvar("ficha", fichaParaRetrato(), () => fecharFicha(true), "O que você mudou nesta obra (inclusive a localização do “Estou na obra”) vai ser perdido. Para guardar, toque em SALVAR.");
+  esquecerRetrato("ficha");
   if (ditado) ditado.parar();
   fecharTela("ficha"); ficha = null;
   voltarAoLugar();
@@ -1287,7 +1302,7 @@ async function salvarFicha() {
     mudou.push({campo: "Localização", antes: t(antes), depois: t(f) + " · Estou na obra"});
   }
   delete f.localizacao_mudou;
-  if (!mudou.length) { fecharFicha(); return; }
+  if (!mudou.length) { fecharFicha(true); return; }
   f.atualizado_em = agoraTexto();
   f.historico = (f.historico || []).concat([{em: f.atualizado_em, mudancas: mudou}]);
   // Editar depois de exportada vale: vai como atualização no próximo arquivo (§2.4, A1).
@@ -1581,6 +1596,7 @@ async function sincronizar(manual) {
     rvAtualizarFicha();
     nuvem.ultima = agoraTexto(); nuvem.erro = null;
     await gravarNuvem();
+    if (typeof enviarLocaisCarteira === "function") enviarLocaisCarteira();   // as que esperavam internet
     const recadosNovos = (novo.mapa.prospeccoes || []).filter(p => p.prioridade && p.recado_id &&
       p.vendedor_codigo === cartao.vendedor.codigo && antes.get(p.codigo) !== p.recado_id).length;
     if (recadosNovos) {
@@ -1727,7 +1743,7 @@ function excluirDaFicha() {
           p.historico = (p.historico || []).concat([{em: p.atualizado_em, mudancas: [{campo: "Excluída", antes: "", depois: "Sim (marcou errado)"}]}]);
           await guardar(p);
         }
-        fecharFicha();
+        fecharFicha(true);
         await recarregar();
         aviso(nuncaFoi ? "Prospecção excluída ✓" : "Excluída ✓ O pedido vai no próximo envio.");
         if (!nuncaFoi && conectado()) agendarSincronizar(2000);
@@ -1751,7 +1767,11 @@ function desfazerExclusao(cod) {
 
 // ═══════════════════════════════════════════════ Estou na obra (localização só pelo GPS, 23/11/2026)
 let cMapa = null, cAntigo = null, cNovo = null, cEscolha = null, cVigia = null, cLeitura = null;
-function abrirCorrigir() {
+// cAlvo: de quem é a localização. Sem nada = a ficha aberta (prospecção). A Carteira (28/12/2026)
+// usa a mesma tela, com a barra até a precisão do parâmetro e o "Usar assim mesmo".
+let cAlvo = null;
+function abrirCorrigir(alvo) {
+  cAlvo = alvo || {latitude: ficha.latitude, longitude: ficha.longitude, usar: usarNaFicha};
   cEscolha = null; cLeitura = null;
   document.getElementById("corrigir").classList.add("ver");
   setTimeout(() => {
@@ -1762,9 +1782,9 @@ function abrirCorrigir() {
     cMapa.invalidateSize();
     if (cAntigo) { cMapa.removeLayer(cAntigo); cAntigo = null; }
     if (cNovo) { cMapa.removeLayer(cNovo); cNovo = null; }
-    if (ficha.latitude != null) {
-      cAntigo = L.marker([ficha.latitude, ficha.longitude], {icon: L.divIcon({className: "", html: '<div class="pino-antigo"></div>', iconSize: [14, 14], iconAnchor: [7, 7]}), interactive: false}).addTo(cMapa);
-      cMapa.setView([ficha.latitude, ficha.longitude], 17);
+    if (cAlvo.latitude != null) {
+      cAntigo = L.marker([cAlvo.latitude, cAlvo.longitude], {icon: L.divIcon({className: "", html: '<div class="pino-antigo"></div>', iconSize: [14, 14], iconAnchor: [7, 7]}), interactive: false}).addTo(cMapa);
+      cMapa.setView([cAlvo.latitude, cAlvo.longitude], 17);
     } else cMapa.setView(meuPonto ? [meuPonto.lat, meuPonto.lng] : [-27.6, -48.55], meuPonto ? 16 : 11);
     mostrarEscolha();
   }, 60);
@@ -1805,23 +1825,28 @@ function mostrarEscolha() {
   const leg = document.getElementById("c-legenda"), botao = document.getElementById("c-salvar");
   if (cNovo && cMapa) { cMapa.removeLayer(cNovo); cNovo = null; }
   if (!cEscolha) {
-    leg.textContent = ficha.latitude != null ? "⚪ Onde está hoje. Escolha a nova localização abaixo." : "Esta obra ainda não tem localização.";
+    leg.textContent = cAlvo.latitude != null ? "⚪ Onde está hoje. Escolha a nova localização abaixo." : "Esta obra ainda não tem localização.";
     botao.disabled = true; return;
   }
   cNovo = L.marker([cEscolha.lat, cEscolha.lng], {icon: L.divIcon({className: "", html: '<div class="pino-novo"></div>', iconSize: [18, 18], iconAnchor: [9, 9]}), interactive: false}).addTo(cMapa);
   if (cAntigo) cMapa.fitBounds(L.latLngBounds([cAntigo.getLatLng(), cNovo.getLatLng()]), {padding: [30, 30], maxZoom: 17});
   else cMapa.setView(cNovo.getLatLng(), 17);
-  const longe = ficha.latitude != null ? ` · ${fmtDist(distancia(ficha.latitude, ficha.longitude, cEscolha.lat, cEscolha.lng))} da antiga` : "";
-  leg.innerHTML = `🟢 Nova (${esc(cEscolha.origem)}${cEscolha.precisao != null ? ` ±${cEscolha.precisao} m` : ""})${longe}` + (ficha.latitude != null ? " · ⚪ antiga" : "");
+  const longe = cAlvo.latitude != null ? ` · ${fmtDist(distancia(cAlvo.latitude, cAlvo.longitude, cEscolha.lat, cEscolha.lng))} da antiga` : "";
+  leg.innerHTML = `🟢 Nova (${esc(cEscolha.origem)}${cEscolha.precisao != null ? ` ±${cEscolha.precisao} m` : ""})${longe}` + (cAlvo.latitude != null ? " · ⚪ antiga" : "");
   botao.disabled = false;
 }
 function confirmarCorrigir() {
-  if (!cEscolha || !ficha) return;
+  if (!cEscolha || !cAlvo) return;
+  const escolha = cEscolha, usar = cAlvo.usar;
+  fecharCorrigir();
+  usar(escolha);
+}
+function usarNaFicha(cEscolha) {
+  if (!ficha) return;
   // Só GPS, na obra: vira também o "ponto do GPS" (base do ajuste no computador) e marca a visita.
   ficha.latitude = cEscolha.lat; ficha.longitude = cEscolha.lng; ficha.precisao = cEscolha.precisao;
   ficha.gps_latitude = cEscolha.lat; ficha.gps_longitude = cEscolha.lng; ficha.visitada_em = agoraTexto();
   ficha.localizacao_mudou = true;
-  fecharCorrigir();
   montarFicha();
   aviso("Localização pelo GPS ✓ Toque em SALVAR para gravar.");
 }
