@@ -153,6 +153,7 @@
       <div class="linha" style="flex-wrap: nowrap">
         <input class="campo" id="l-busca" placeholder="🔎 Buscar obra, construtora, bairro, contato…" oninput="montarLista()" autocomplete="off" style="flex: 1; min-width: 0">
         <button class="botao" id="l-falta-botao" onclick="abrirFiltroFalta()" style="flex: none">⚙ O que falta</button>
+        <button class="botao" id="l-rota-botao" onclick="alternarRoteiro()" style="flex: none" title="Marcar obras e abrir a rota no Google Maps">🧭 Roteiro</button>
       </div>
       <select class="campo" id="l-ordem" onchange="trocarOrdemLista(this.value)" aria-label="Ordem da lista">
         <option value="novas">↕ Mais novas</option><option value="perto">↕ Mais perto de mim</option>
@@ -393,6 +394,11 @@
 <input type="file" id="arquivo-cartao" accept="*/*" hidden onchange="lerCartao(event)">
 <div class="aviso" id="aviso" role="status"></div>
 
+<div class="barra-roteiro" id="barra-roteiro" hidden>
+  <span id="roteiro-texto"></span>
+  <button class="botao principal" onclick="abrirRoteiro()">🧭 Abrir rota</button>
+  <button class="botao" onclick="limparRoteiro()" aria-label="Cancelar o roteiro">✕</button>
+</div>
 <script src="leaflet/leaflet.js"></script>
 <script src="leaflet/leaflet.markercluster.js"></script>
 <script src="app.js"></script>

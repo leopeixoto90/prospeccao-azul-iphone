@@ -4,7 +4,7 @@
 // Mesmo jeito do Modo Rua do Comercial Azul: tudo fica no celular (IndexedDB) e anda por arquivo.
 "use strict";
 
-const VERSAO_APP = "0.23.4";
+const VERSAO_APP = "0.23.5";
 const BANCO = "prospeccao_azul";
 const TIPO_CARTAO = "prospeccao_azul.cartao_do_vendedor";
 // Versão para o computador (vendedor_web): o app manda uma cópia e recebe de volta o que mudou lá.
@@ -703,7 +703,8 @@ function popup(p) {
   if (pendente(p)) h += '<div class="pendente">Ainda não exportada para o gerente</div>';
   h += distanciaTexto(p.latitude, p.longitude);
   h += `<div class="acoes"><button class="forte" onclick="abrirFicha('${p.codigo}')">${deOutro(p) ? "👁 Ver ficha" : "✏️ Completar"}</button>` +
-    `<a href="${navegar(p.latitude, p.longitude)}" target="_blank" rel="noopener">🧭 Navegar</a></div></div>`;
+    `<a href="${navegar(p.latitude, p.longitude)}" target="_blank" rel="noopener">🧭 Navegar</a>` +
+    `<button onclick="marcarRoteiro('${p.codigo}'); this.textContent = roteiro.has('${p.codigo}') ? '✓ No roteiro' : '+ Roteiro'">${roteiro.has(p.codigo) ? "✓ No roteiro" : "+ Roteiro"}</button></div></div>`;
   return h;
 }
 function passa(p) {
@@ -932,7 +933,10 @@ function montarLista() {
       : (p.situacao === "novo" ? '<span class="etiqueta novo">Nova</span>'
         : (p.situacao === "alterado" ? '<span class="etiqueta novo">Alterada</span>' : '<span class="etiqueta">Aprovada</span>'));
     const estrela = recadoPendente(p);
-    return `<div class="item toque${p.perdida ? " perdida" : ""}${estrela ? " prioridade" : ""}" id="item-${p.codigo}" onclick="abrirFicha('${p.codigo}')"><div class="titulo"><span>${estrela ? "⭐ " : ""}${esc(p.obra || p.construtora || "Sem nome")}</span>${marca}</div>` +
+    const marcando = escolhendoRota, naRota = roteiro.has(p.codigo), semLocal = p.latitude == null;
+    const clique = marcando ? `marcarRoteiro('${p.codigo}')` : `abrirFicha('${p.codigo}')`;
+    const caixa = marcando ? `<span class="caixa-rota">${semLocal ? "·" : (naRota ? "☑" : "☐")}</span> ` : "";
+    return `<div class="item toque${p.perdida ? " perdida" : ""}${estrela ? " prioridade" : ""}${naRota ? " na-rota" : ""}" id="item-${p.codigo}" onclick="${clique}"><div class="titulo"><span>${caixa}${estrela ? "⭐ " : ""}${esc(p.obra || p.construtora || "Sem nome")}</span>${marcando && semLocal ? '<span class="etiqueta">sem local</span>' : marca}</div>` +
       (estrela ? `<div class="recado">Recado do gerente${p.prioridade_recado ? ": " + esc(p.prioridade_recado) : ""}</div>` : "") +
       (p.obra && p.construtora ? `<div>${esc(p.construtora)}</div>` : "") +
       `<div class="linha"><span class="bolinha" style="background:${esc(corEtapa(p.etapa))};--anel:${esc(corVendedor(p))}"></span>` +
@@ -957,6 +961,59 @@ function montarLista() {
     : `<div class="suave" style="text-align:center;padding:24px">${prospeccoes.length ? (filtroFalta.size ? "Nenhuma obra faltando isso 👍" : "Nada encontrado.") : "Nenhuma prospecção ainda. Lance a primeira na aba Prospecção."}</div>`;
 }
 let listaParadasAberta = false;
+// B7 (parte 8b, 28/12/2026): roteiro de visitas. Marca as obras (Lista ou balão do mapa) e o Google Maps
+// abre a rota saindo de onde o vendedor está, na ordem da mais perto para a seguinte.
+const MAX_ROTEIRO = 10;   // o Google Maps aceita o destino + 9 paradas
+let roteiro = new Set(), escolhendoRota = false;
+function alternarRoteiro() {
+  escolhendoRota = !escolhendoRota;
+  if (escolhendoRota && !roteiro.size) aviso("Toque nas obras para pôr no roteiro (até 10). Depois, 🧭 Abrir rota.");
+  montarLista(); atualizarBarraRoteiro();
+}
+function marcarRoteiro(codigo) {
+  const p = prospeccoes.find(x => x.codigo === codigo);
+  if (!p) return;
+  if (p.latitude == null) { aviso("Esta obra não tem localização: não dá para pôr na rota.", true); return; }
+  if (roteiro.has(codigo)) roteiro.delete(codigo);
+  else if (roteiro.size >= MAX_ROTEIRO) { aviso(`O Google Maps aceita até ${MAX_ROTEIRO} obras numa rota.`, true); return; }
+  else roteiro.add(codigo);
+  if (escolhendoRota) montarLista();
+  atualizarBarraRoteiro();
+}
+function limparRoteiro() { roteiro.clear(); escolhendoRota = false; montarLista(); atualizarBarraRoteiro(); }
+function atualizarBarraRoteiro() {
+  const barra = document.getElementById("barra-roteiro"), botao = document.getElementById("l-rota-botao");
+  if (botao) { botao.classList.toggle("principal", escolhendoRota); botao.textContent = roteiro.size ? `🧭 Roteiro (${roteiro.size})` : "🧭 Roteiro"; }
+  if (!barra) return;
+  barra.hidden = !roteiro.size && !escolhendoRota;
+  document.getElementById("roteiro-texto").textContent = roteiro.size ? `${roteiro.size} obra${roteiro.size === 1 ? "" : "s"} no roteiro` : "Toque nas obras";
+}
+function ordemDoRoteiro(pontos, inicio) {
+  // Vizinho mais perto: sai de onde está e vai sempre para a obra mais perto que falta.
+  const falta = pontos.slice(), saida = [];
+  let atual = inicio || (falta.length ? {lat: falta[0].latitude, lng: falta[0].longitude} : null);
+  while (falta.length) {
+    let melhor = 0;
+    falta.forEach((p, i) => {
+      if (distancia(atual.lat, atual.lng, p.latitude, p.longitude) < distancia(atual.lat, atual.lng, falta[melhor].latitude, falta[melhor].longitude)) melhor = i;
+    });
+    const p = falta.splice(melhor, 1)[0];
+    saida.push(p); atual = {lat: p.latitude, lng: p.longitude};
+  }
+  return saida;
+}
+function linkDoRoteiro(pontos) {
+  const c = p => `${Number(p.latitude).toFixed(6)},${Number(p.longitude).toFixed(6)}`;
+  const fim = pontos[pontos.length - 1], meio = pontos.slice(0, -1);
+  return `https://www.google.com/maps/dir/?api=1&destination=${c(fim)}` +
+    (meio.length ? `&waypoints=${encodeURIComponent(meio.map(c).join("|"))}` : "") + "&travelmode=driving";
+}
+function abrirRoteiro() {
+  const pontos = prospeccoes.filter(p => roteiro.has(p.codigo) && p.latitude != null);
+  if (!pontos.length) { aviso("Marque pelo menos uma obra.", true); return; }
+  const eu = meuLugar || meuPonto;
+  window.open(linkDoRoteiro(ordemDoRoteiro(pontos, eu ? {lat: eu.lat, lng: eu.lng} : null)), "_blank");
+}
 // Ordem da Lista (28/12/2026): as mesmas do gerente + "Mais perto de mim" (GPS na hora de escolher).
 let ordemLista = "novas", meuLugar = null;
 try { ordemLista = localStorage.getItem("ordem_lista") || "novas"; } catch (e) {}

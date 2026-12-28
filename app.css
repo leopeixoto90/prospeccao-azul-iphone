@@ -373,3 +373,12 @@ details.g-prop { border-top: 1px solid var(--linha, #E4E7EC); padding: 8px 0; }
 details.g-prop:first-child { border-top: 0; }
 details.g-prop > summary { cursor: pointer; list-style: none; }
 .g-prop-corpo { padding: 6px 0 2px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+
+/* B7 roteiro de visitas (28/12/2026) */
+.barra-roteiro { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 1200;
+  display: flex; gap: 8px; align-items: center; background: #FFF; border: 2px solid var(--azul, #1D4ED8); border-radius: 12px;
+  padding: 8px 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.barra-roteiro[hidden] { display: none; }
+.barra-roteiro span { flex: 1; font-weight: 600; }
+.item.na-rota { outline: 2px solid var(--azul, #1D4ED8); }
+.caixa-rota { font-size: 18px; }
